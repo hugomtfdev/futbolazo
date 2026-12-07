@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "athlete": {
+    "cellWidth": 96,
+    "cellHeight": 112,
+    "directions": [
+      "E",
+      "SE",
+      "S",
+      "SW",
+      "W",
+      "NW",
+      "N",
+      "NE"
+    ],
+    "actions": {
+      "idle": {
+        "startCol": 0,
+        "frames": 1
+      },
+      "run": {
+        "startCol": 1,
+        "frames": 6
+      },
+      "kick": {
+        "startCol": 7,
+        "frames": 3
+      },
+      "gk_ready": {
+        "startCol": 10,
+        "frames": 1
+      }
+    }
+  },
+  "gkDive": {
+    "width": 144,
+    "height": 96
+  },
+  "maskLegend": {
+    "jersey": "#ff0000",
+    "shorts": "#00ff00",
+    "socks": "#0000ff",
+    "boots": "#ffff00",
+    "skin": "#00ffff",
+    "hair": "#ff00ff",
+    "gloves": "#ffffff"
+  }
+}

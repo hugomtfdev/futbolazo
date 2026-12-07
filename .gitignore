@@ -12,3 +12,4 @@ dist-ssr
 *.sln
 *.sw?
 coverage/
+tools/blender/mixamo/*.fbx

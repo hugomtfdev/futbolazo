@@ -4,6 +4,10 @@ import {
   KIT_COACH_AWAY,
   KIT_COACH_HOME,
 } from '@/engine/renderer/characterSprites';
+import {
+  getAtlasAthleteSlice,
+  onAthleteAtlasReady,
+} from '@/engine/renderer/spriteAtlas';
 import { PROJECTION_25D } from '@/engine/renderer/goalRenderer';
 
 /**
@@ -59,6 +63,7 @@ function createRng(seedInit: number): () => number {
 }
 
 let bakedStadiumCanvas: HTMLCanvasElement | null = null;
+let atlasHookRegistered = false;
 
 /**
  * Tile 256x256 sem emenda de micro-fibras de grama (ruído granular + lâminas finas).
@@ -644,22 +649,35 @@ function drawDetailedDugouts(
       ctx.stroke();
     }
 
-    // Técnico na área técnica
-    const coachSprite = getCharacterSprite(
-      i === 0 ? KIT_COACH_HOME : KIT_COACH_AWAY,
-      'E',
-      'idle',
-      0,
-    );
-    const drawW = 1.55 * ppm;
-    const drawH = 1.8 * ppm;
-    ctx.drawImage(
-      coachSprite,
-      ox - 2.35 * ppm - drawW / 2,
-      by - drawH * 0.72,
-      drawW,
-      drawH,
-    );
+    // Técnico na área técnica (usa o atlas 3D→2D quando carregado)
+    const coachKit = i === 0 ? KIT_COACH_HOME : KIT_COACH_AWAY;
+    const coachSlice = getAtlasAthleteSlice(coachKit, 'E', 'idle', 0);
+    if (coachSlice) {
+      const drawW = 2.25 * ppm;
+      const drawH = 2.62 * ppm;
+      ctx.drawImage(
+        coachSlice.image,
+        coachSlice.sx,
+        coachSlice.sy,
+        coachSlice.sw,
+        coachSlice.sh,
+        ox - 2.35 * ppm - drawW / 2,
+        by - drawH * 0.72,
+        drawW,
+        drawH,
+      );
+    } else {
+      const coachSprite = getCharacterSprite(coachKit, 'E', 'idle', 0);
+      const drawW = 1.55 * ppm;
+      const drawH = 1.8 * ppm;
+      ctx.drawImage(
+        coachSprite,
+        ox - 2.35 * ppm - drawW / 2,
+        by - drawH * 0.72,
+        drawW,
+        drawH,
+      );
+    }
   });
   ctx.restore();
 }
@@ -941,6 +959,12 @@ function drawDetailedGrandstands(
  * Retorna (e guarda em cache) o Canvas offscreen de alta definição do estádio + gramado HD.
  */
 export function ensureBakedStadium(): HTMLCanvasElement {
+  if (!atlasHookRegistered) {
+    atlasHookRegistered = true;
+    onAthleteAtlasReady(() => {
+      bakedStadiumCanvas = null;
+    });
+  }
   if (bakedStadiumCanvas) return bakedStadiumCanvas;
 
   const dims = computeStadiumDimensions();

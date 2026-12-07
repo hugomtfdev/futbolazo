@@ -28,7 +28,13 @@ import {
   KIT_GOALKEEPER,
   KIT_PLAYER_TRAINING,
   KIT_WALL_DEFENDER,
+  type KitPalette,
 } from '@/engine/renderer/characterSprites';
+import {
+  getAtlasAthleteSlice,
+  getAtlasGoalkeeperDiveSlice,
+} from '@/engine/renderer/spriteAtlas';
+import { type AnimAction, type Direction8 } from '@/engine/renderer/animator';
 
 export interface Particle {
   x: number;
@@ -367,19 +373,74 @@ function drawPlayerOverheadBars(
   }
 }
 
-function drawCastShadow(ctx: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number): void {
-  ctx.fillStyle = 'rgba(12, 24, 6, 0.32)';
+function drawCastShadow(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  rx: number,
+  ry: number,
+  heightMeters = 1.65,
+): void {
+  ctx.save();
+  // Sombra de contato suave sob os pés
+  ctx.fillStyle = 'rgba(10, 24, 6, 0.26)';
   ctx.beginPath();
-  ctx.ellipse(x + 0.28, y + 0.22, rx, ry, 0.25, 0, Math.PI * 2);
+  ctx.ellipse(x + 0.08, y + 0.06, rx * 0.75, ry * 0.72, 0, 0, Math.PI * 2);
   ctx.fill();
+
+  // Projeção solar direcional coerente com os gols e placas (para baixo-direita)
+  const tipX = x + heightMeters * PROJECTION_25D.SUN_DX * 0.62;
+  const tipY = y + heightMeters * PROJECTION_25D.SUN_DY * 0.62;
+  const midX = (x + tipX) * 0.5;
+  const midY = (y + tipY) * 0.5;
+  const angle = Math.atan2(tipY - y, tipX - x);
+  const len = Math.hypot(tipX - x, tipY - y) * 0.65;
+
+  ctx.fillStyle = 'rgba(10, 24, 6, 0.20)';
+  ctx.beginPath();
+  ctx.ellipse(midX, midY, Math.max(rx, len), ry * 0.72, angle, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawAthleteSprite(
+  ctx: CanvasRenderingContext2D,
+  palette: KitPalette,
+  dir: Direction8,
+  action: AnimAction,
+  frame: number,
+  x: number,
+  y: number,
+  scale = 1.0,
+): void {
+  const atlasSlice = getAtlasAthleteSlice(palette, dir, action, frame);
+  if (atlasSlice) {
+    const drawW = 2.38 * scale;
+    const drawH = 2.78 * scale;
+    ctx.drawImage(
+      atlasSlice.image,
+      atlasSlice.sx,
+      atlasSlice.sy,
+      atlasSlice.sw,
+      atlasSlice.sh,
+      x - drawW / 2,
+      y - drawH * 0.72,
+      drawW,
+      drawH,
+    );
+    return;
+  }
+
+  // Fallback instantâneo apenas durante os milissegundos iniciais de carregamento do PNG
+  const fallback = getCharacterSprite(palette, dir, action, frame);
+  const drawW = 1.72 * scale;
+  const drawH = 2.0 * scale;
+  ctx.drawImage(fallback, x - drawW / 2, y - drawH * 0.78, drawW, drawH);
 }
 
 function drawWallDummy(ctx: CanvasRenderingContext2D, dummy: WallDummy): void {
-  drawCastShadow(ctx, dummy.x, dummy.y, 0.55, 0.32);
-  const sprite = getCharacterSprite(KIT_WALL_DEFENDER, 'S', 'idle', 0);
-  const drawW = 1.65;
-  const drawH = 1.92;
-  ctx.drawImage(sprite, dummy.x - drawW / 2, dummy.y - drawH * 0.78, drawW, drawH);
+  drawCastShadow(ctx, dummy.x, dummy.y, 0.45, 0.26, 1.72);
+  drawAthleteSprite(ctx, KIT_WALL_DEFENDER, 'S', 'idle', 0, dummy.x, dummy.y, 0.98);
 }
 
 function drawGoalkeeper(
@@ -388,26 +449,40 @@ function drawGoalkeeper(
   time: number,
 ): void {
   if (gk.diving) {
-    drawCastShadow(ctx, gk.x, gk.y, 1.15, 0.38);
-    const diveSprite = getGoalkeeperDiveSprite(KIT_GOALKEEPER, gk.diveDirX);
-    const drawW = 2.4;
-    const drawH = 1.2;
-    ctx.drawImage(diveSprite, gk.x - drawW / 2, gk.y - drawH * 0.62, drawW, drawH);
+    drawCastShadow(ctx, gk.x, gk.y + 0.15, 1.05, 0.34, 0.9);
+    const diveSlice = getAtlasGoalkeeperDiveSlice(KIT_GOALKEEPER, gk.diveDirX);
+    if (diveSlice) {
+      const drawW = 3.25;
+      const drawH = 2.17;
+      ctx.drawImage(
+        diveSlice.image,
+        diveSlice.sx,
+        diveSlice.sy,
+        diveSlice.sw,
+        diveSlice.sh,
+        gk.x - drawW / 2,
+        gk.y - drawH * 0.56,
+        drawW,
+        drawH,
+      );
+    } else {
+      const diveSprite = getGoalkeeperDiveSprite(KIT_GOALKEEPER, gk.diveDirX);
+      const drawW = 2.4;
+      const drawH = 1.2;
+      ctx.drawImage(diveSprite, gk.x - drawW / 2, gk.y - drawH * 0.62, drawW, drawH);
+    }
   } else {
-    drawCastShadow(ctx, gk.x, gk.y, 0.55, 0.34);
+    drawCastShadow(ctx, gk.x, gk.y, 0.48, 0.28, 1.76);
     const moving = Math.hypot(gk.vx, gk.vy) > 0.6;
-    const action = moving ? 'run' : 'gk_ready';
+    const action: AnimAction = moving ? 'run' : 'gk_ready';
     const frame = moving ? Math.floor(time * 10) % 6 : 0;
-    const dir = moving ? (gk.vx > 0 ? 'SE' : 'SW') : 'S';
-    const sprite = getCharacterSprite(KIT_GOALKEEPER, dir, action, frame);
-    const drawW = 1.7;
-    const drawH = 1.98;
-    ctx.drawImage(sprite, gk.x - drawW / 2, gk.y - drawH * 0.78, drawW, drawH);
+    const dir: Direction8 = moving ? (gk.vx > 0 ? 'SE' : 'SW') : 'S';
+    drawAthleteSprite(ctx, KIT_GOALKEEPER, dir, action, frame, gk.x, gk.y, 1.02);
   }
 }
 
 function drawPlayer(ctx: CanvasRenderingContext2D, player: PlayerState): void {
-  drawCastShadow(ctx, player.x, player.y, 0.56, 0.34);
+  drawCastShadow(ctx, player.x, player.y, 0.48, 0.28, 1.72);
 
   const speed = Math.hypot(player.vx, player.vy);
   const dir8 = angleToDir8(player.facing);
@@ -417,10 +492,7 @@ function drawPlayer(ctx: CanvasRenderingContext2D, player: PlayerState): void {
     player.kickAnimTimer,
   );
 
-  const sprite = getCharacterSprite(KIT_PLAYER_TRAINING, dir8, action, frame);
-  const drawW = 1.72;
-  const drawH = 2.0;
-  ctx.drawImage(sprite, player.x - drawW / 2, player.y - drawH * 0.78, drawW, drawH);
+  drawAthleteSprite(ctx, KIT_PLAYER_TRAINING, dir8, action, frame, player.x, player.y, 1.0);
 }
 
 function drawBallGroundHalo(ctx: CanvasRenderingContext2D, ball: BallState): void {
