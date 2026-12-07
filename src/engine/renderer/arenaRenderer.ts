@@ -5,7 +5,11 @@ import {
   PLAYER_CONSTANTS,
   type PlayerState,
 } from '@/engine/match/player';
-import { type GoalkeeperState, type WallDummy } from '@/engine/ai/goalkeeper';
+import {
+  resolveGoalkeeperAnim,
+  type GoalkeeperState,
+  type WallDummy,
+} from '@/engine/ai/goalkeeper';
 import { type Vec2 } from '@/engine/physics/vector2';
 import {
   angleToDir8,
@@ -33,6 +37,7 @@ import {
 import {
   getAtlasAthleteSlice,
   getAtlasGoalkeeperDiveSlice,
+  getAtlasGoalkeeperSlice,
 } from '@/engine/renderer/spriteAtlas';
 import { type AnimAction, type Direction8 } from '@/engine/renderer/animator';
 
@@ -448,6 +453,35 @@ function drawGoalkeeper(
   gk: GoalkeeperState,
   time: number,
 ): void {
+  const { action, frame } = resolveGoalkeeperAnim(gk);
+  const gkFacing: 'S' | 'N' = Math.sin(gk.facing) >= 0 ? 'S' : 'N';
+  const dedicatedSlice = getAtlasGoalkeeperSlice(KIT_GOALKEEPER, gkFacing, action, frame);
+
+  if (dedicatedSlice) {
+    // Todas as ações do goleiro compartilham exatamente a mesma escala ortográfica (3.15m x 2.45m * 1.09)
+    if (gk.diving) {
+      drawCastShadow(ctx, gk.x + gk.diveDirX * 0.15, gk.y + 0.14, 1.05, 0.34, 0.85);
+    } else {
+      drawCastShadow(ctx, gk.x, gk.y, 0.48, 0.28, 1.76);
+    }
+    const drawW = 3.43;
+    const drawH = 2.67;
+    ctx.drawImage(
+      dedicatedSlice.image,
+      dedicatedSlice.sx,
+      dedicatedSlice.sy,
+      dedicatedSlice.sw,
+      dedicatedSlice.sh,
+      gk.x - drawW / 2,
+      gk.y - drawH * 0.68,
+      drawW,
+      drawH,
+    );
+    return;
+  }
+
+  // Fallback enquanto carrega o PNG dedicado
+  void time;
   if (gk.diving) {
     drawCastShadow(ctx, gk.x, gk.y + 0.15, 1.05, 0.34, 0.9);
     const diveSlice = getAtlasGoalkeeperDiveSlice(KIT_GOALKEEPER, gk.diveDirX);
@@ -473,11 +507,7 @@ function drawGoalkeeper(
     }
   } else {
     drawCastShadow(ctx, gk.x, gk.y, 0.48, 0.28, 1.76);
-    const moving = Math.hypot(gk.vx, gk.vy) > 0.6;
-    const action: AnimAction = moving ? 'run' : 'gk_ready';
-    const frame = moving ? Math.floor(time * 10) % 6 : 0;
-    const dir: Direction8 = moving ? (gk.vx > 0 ? 'SE' : 'SW') : 'S';
-    drawAthleteSprite(ctx, KIT_GOALKEEPER, dir, action, frame, gk.x, gk.y, 1.02);
+    drawAthleteSprite(ctx, KIT_GOALKEEPER, gkFacing, 'gk_ready', 0, gk.x, gk.y, 1.02);
   }
 }
 

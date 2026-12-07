@@ -1,3 +1,4 @@
+import { type GoalkeeperAnimAction } from '@/engine/ai/goalkeeper';
 import { type AnimAction, type Direction8 } from '@/engine/renderer/animator';
 import { type KitPalette } from '@/engine/renderer/characterSprites';
 
@@ -22,6 +23,15 @@ export interface SpriteAtlasManifest {
     width: number;
     height: number;
   } | null;
+}
+
+export interface GoalkeeperAtlasManifest {
+  version: number;
+  cellWidth: number;
+  cellHeight: number;
+  orthoScale: number;
+  directions: Array<'S' | 'N'>;
+  actions: Record<string, { startCol: number; frames: number }>;
 }
 
 export interface SpriteSlice {
@@ -123,13 +133,36 @@ export function getAtlasCellRect(
   };
 }
 
+export function getGoalkeeperAtlasCellRect(
+  manifest: GoalkeeperAtlasManifest,
+  facing: 'S' | 'N',
+  action: GoalkeeperAnimAction,
+  frame: number,
+): { sx: number; sy: number; sw: number; sh: number } {
+  const { cellWidth, cellHeight, directions, actions } = manifest;
+  const rowIdx = Math.max(0, directions.indexOf(facing));
+  const actionMeta = actions[action] ?? actions.idle;
+  const safeFrame = actionMeta.frames > 0 ? Math.abs(frame) % actionMeta.frames : 0;
+  const colIdx = actionMeta.startCol + safeFrame;
+
+  return {
+    sx: colIdx * cellWidth,
+    sy: rowIdx * cellHeight,
+    sw: cellWidth,
+    sh: cellHeight,
+  };
+}
+
 let atlasState: 'idle' | 'loading' | 'ready' | 'failed' = 'idle';
 let loadedManifest: SpriteAtlasManifest | null = null;
+let loadedGkManifest: GoalkeeperAtlasManifest | null = null;
 let mainPair: LoadedPair | null = null;
 let divePair: LoadedPair | null = null;
+let gkPair: LoadedPair | null = null;
 
 const tintedMainCache = new Map<string, HTMLCanvasElement>();
 const tintedDiveCache = new Map<string, HTMLCanvasElement>();
+const tintedGkCache = new Map<string, HTMLCanvasElement>();
 const readyListeners = new Set<() => void>();
 
 export function onAthleteAtlasReady(cb: () => void): () => void {
@@ -219,6 +252,30 @@ export function preloadAthleteAtlas(): void {
         } catch {
           divePair = null;
         }
+      }
+
+      // Carrega também o spritesheet dedicado do goleiro (sidestep + mergulho 5 frames)
+      try {
+        const gkManifestRes = await fetch(`${baseUrl}gk_manifest.json`);
+        if (gkManifestRes.ok) {
+          const gkMan = (await gkManifestRes.json()) as GoalkeeperAtlasManifest;
+          const [gkShadeImg, gkMaskImg] = await Promise.all([
+            loadImage(`${baseUrl}gk_shading.png`),
+            loadImage(`${baseUrl}gk_mask.png`),
+          ]);
+          const gkShade = extractImagePixels(gkShadeImg);
+          const gkMask = extractImagePixels(gkMaskImg);
+          gkPair = {
+            width: gkShade.width,
+            height: gkShade.height,
+            shading: gkShade.data,
+            mask: gkMask.data,
+          };
+          loadedGkManifest = gkMan;
+        }
+      } catch {
+        gkPair = null;
+        loadedGkManifest = null;
       }
 
       loadedManifest = manifest;
@@ -351,4 +408,27 @@ export function getAtlasGoalkeeperDiveSlice(
     sw: sheet.width,
     sh: sheet.height,
   };
+}
+
+/**
+ * Retorna a célula do spritesheet dedicado do goleiro (idle 4f, sidestep 6f, dive 5f).
+ * Todas as ações compartilham a mesma câmera ortográfica para zero salto de escala.
+ */
+export function getAtlasGoalkeeperSlice(
+  palette: KitPalette,
+  facing: 'S' | 'N',
+  action: GoalkeeperAnimAction,
+  frame: number,
+): SpriteSlice | null {
+  preloadAthleteAtlas();
+  if (!loadedGkManifest || !gkPair) return null;
+
+  let sheet = tintedGkCache.get(palette.id);
+  if (!sheet) {
+    sheet = buildTintedCanvas(gkPair, palette, false);
+    tintedGkCache.set(palette.id, sheet);
+  }
+
+  const rect = getGoalkeeperAtlasCellRect(loadedGkManifest, facing, action, frame);
+  return { image: sheet, ...rect };
 }

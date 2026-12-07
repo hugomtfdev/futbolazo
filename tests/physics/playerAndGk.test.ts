@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { PITCH } from '@/engine/match/pitch';
 import { createBall, kickBall, stepBallPhysics } from '@/engine/physics/ball';
 import { createPlayer, stepPlayer } from '@/engine/match/player';
-import { createGoalkeeper, stepGoalkeeper } from '@/engine/ai/goalkeeper';
+import {
+  createGoalkeeper,
+  GK_CONSTANTS,
+  resolveGoalkeeperAnim,
+  stepGoalkeeper,
+} from '@/engine/ai/goalkeeper';
 
 describe('vertical player controller and goalkeeper AI', () => {
   it('moves player upward, drains stamina on sprint, and controls nearby ball', () => {
@@ -96,5 +101,35 @@ describe('vertical player controller and goalkeeper AI', () => {
     expect(saved).toBe(true);
     expect(ball.inGoal).toBeNull();
     expect(ball.vy).toBeGreaterThan(0);
+  });
+
+  it('transitions smoothly between idle, lateral sidestep with hysteresis, and 5-frame dive', () => {
+    const gk = createGoalkeeper();
+    expect(resolveGoalkeeperAnim(gk).action).toBe('idle');
+
+    // Bola se deslocando bem à direita faz o goleiro entrar em sidestep_right rapidamente
+    const ballRight = createBall(PITCH.width - 6, 20);
+    for (let i = 0; i < 8; i++) {
+      stepGoalkeeper(gk, ballRight, 1 / 60);
+    }
+    expect(gk.moveAnimState).toBe('sidestep_right');
+    const sidestepAnim = resolveGoalkeeperAnim(gk);
+    expect(sidestepAnim.action).toBe('sidestep_right');
+    expect(sidestepAnim.frame).toBeGreaterThanOrEqual(0);
+    expect(sidestepAnim.frame).toBeLessThan(6);
+
+    // Simula mergulho à esquerda e valida progressão completa dos 5 frames (0 -> 4)
+    gk.diving = true;
+    gk.diveDirX = -1;
+    gk.diveDuration = GK_CONSTANTS.DIVE_DURATION;
+
+    gk.diveTimer = GK_CONSTANTS.DIVE_DURATION * 0.95;
+    expect(resolveGoalkeeperAnim(gk)).toEqual({ action: 'dive_left', frame: 0 });
+
+    gk.diveTimer = GK_CONSTANTS.DIVE_DURATION * 0.5;
+    expect(resolveGoalkeeperAnim(gk)).toEqual({ action: 'dive_left', frame: 2 });
+
+    gk.diveTimer = GK_CONSTANTS.DIVE_DURATION * 0.05;
+    expect(resolveGoalkeeperAnim(gk)).toEqual({ action: 'dive_left', frame: 4 });
   });
 });

@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import rawManifest from '../../public/assets/sprites/manifest.json';
+import rawGkManifest from '../../public/assets/sprites/gk_manifest.json';
 import {
   classifyMaskRgb,
   getAtlasCellRect,
+  getGoalkeeperAtlasCellRect,
   parseHexRgb,
   tintSpritePixel,
+  type GoalkeeperAtlasManifest,
   type SpriteAtlasManifest,
 } from '@/engine/renderer/spriteAtlas';
 
@@ -56,5 +59,24 @@ describe('Blender 3D-to-2D athlete sprite atlas and RGB kit mask', () => {
       (manifest.athlete.actions.kick.startCol + 1) * manifest.athlete.cellWidth,
     );
     expect(kickEastWrap.sy).toBe(0);
+  });
+
+  it('loads the dedicated goalkeeper manifest and maps sidestep and 5-frame dives cleanly', () => {
+    const gkManifest = rawGkManifest as unknown as GoalkeeperAtlasManifest;
+
+    expect(gkManifest.directions).toEqual(['S', 'N']);
+    expect(gkManifest.actions.idle.frames).toBe(4);
+    expect(gkManifest.actions.sidestep_right.frames).toBe(6);
+    expect(gkManifest.actions.sidestep_left.frames).toBe(6);
+    expect(gkManifest.actions.dive_right.frames).toBe(5);
+    expect(gkManifest.actions.dive_left.frames).toBe(5);
+
+    const diveRightMid = getGoalkeeperAtlasCellRect(gkManifest, 'S', 'dive_right', 2);
+    expect(diveRightMid).toEqual({
+      sx: (gkManifest.actions.dive_right.startCol + 2) * gkManifest.cellWidth,
+      sy: 0,
+      sw: gkManifest.cellWidth,
+      sh: gkManifest.cellHeight,
+    });
   });
 });

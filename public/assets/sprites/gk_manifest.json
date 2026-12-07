@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "cellWidth": 144,
+  "cellHeight": 112,
+  "orthoScale": 3.15,
+  "directions": [
+    "S",
+    "N"
+  ],
+  "actions": {
+    "idle": {
+      "startCol": 0,
+      "frames": 4
+    },
+    "sidestep_right": {
+      "startCol": 4,
+      "frames": 6
+    },
+    "sidestep_left": {
+      "startCol": 10,
+      "frames": 6
+    },
+    "dive_right": {
+      "startCol": 16,
+      "frames": 5
+    },
+    "dive_left": {
+      "startCol": 21,
+      "frames": 5
+    }
+  }
+}
