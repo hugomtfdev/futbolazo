@@ -1,4 +1,4 @@
-import { PITCH, type GoalBounds } from '@/engine/match/pitch';
+import { PITCH } from '@/engine/match/pitch';
 import { type BallState, predictBallPath } from '@/engine/physics/ball';
 import {
   buildShotParams,
@@ -12,10 +12,19 @@ import {
   resolvePlayerAnim,
 } from '@/engine/renderer/animator';
 import {
+  drawGoal25DBack,
+  drawGoal25DFront,
+  PROJECTION_25D,
+  project25D,
+  projectSunShadow,
+} from '@/engine/renderer/goalRenderer';
+import {
+  ensureBakedStadium,
+  STADIUM_LAYOUT,
+} from '@/engine/renderer/stadiumRenderer';
+import {
   getCharacterSprite,
   getGoalkeeperDiveSprite,
-  KIT_COACH_AWAY,
-  KIT_COACH_HOME,
   KIT_GOALKEEPER,
   KIT_PLAYER_TRAINING,
   KIT_WALL_DEFENDER,
@@ -58,437 +67,12 @@ export interface ArenaRenderState {
   curveSetting: number;
   netRippleTop: number;
   netRippleBottom: number;
+  netImpactTopX?: number;
+  netImpactBottomX?: number;
   celebrationTimer: number;
   particles: Particle[];
   callout: FloatingCallout | null;
   time: number;
-}
-
-// Pré-renderização do gramado + estádio em resolução fixa nítida (12 px/m -> ~1200x1600px)
-const BAKED_PPM = 12;
-const EXTRA_LEFT = 16;
-const EXTRA_RIGHT = 16;
-const EXTRA_TOP = 16;
-const EXTRA_BOTTOM = 14;
-
-let bakedStadiumCanvas: HTMLCanvasElement | null = null;
-
-function ensureBakedStadium(): HTMLCanvasElement {
-  if (bakedStadiumCanvas) return bakedStadiumCanvas;
-
-  const ppm = BAKED_PPM;
-  const totalW = Math.ceil((PITCH.width + EXTRA_LEFT + EXTRA_RIGHT) * ppm);
-  const totalH = Math.ceil((PITCH.height + EXTRA_TOP + EXTRA_BOTTOM) * ppm);
-
-  const canvas = document.createElement('canvas');
-  canvas.width = totalW;
-  canvas.height = totalH;
-  const ctx = canvas.getContext('2d')!;
-
-  const ox = EXTRA_LEFT * ppm;
-  const oy = EXTRA_TOP * ppm;
-  const pw = PITCH.width * ppm;
-  const ph = PITCH.height * ppm;
-
-  // 1. Pista / concreto claro ao redor do campo (como nos prints do NSS 5)
-  ctx.fillStyle = '#f2efe4';
-  ctx.fillRect(0, 0, totalW, totalH);
-
-  // 2. Arquibancadas densas (Norte, Esquerda e Direita) com fileiras e corredores claros
-  drawBakedGrandstands(ctx, ox, oy, pw, ph, ppm);
-
-  // 3. Margem verde externa do gramado (beirada entre linhas e placas)
-  const turfPadX = 6.2 * ppm;
-  const turfPadTop = 5.4 * ppm;
-  const turfPadBottom = 5.4 * ppm;
-
-  ctx.fillStyle = '#539e0c';
-  ctx.fillRect(
-    ox - turfPadX,
-    oy - turfPadTop,
-    pw + turfPadX * 2,
-    ph + turfPadTop + turfPadBottom,
-  );
-
-  // 4. Gramado Xadrez (faixas horizontais + verticais cruzadas — marca registrada do NSS 5!)
-  const cols = 12;
-  const rows = 18;
-  const cellW = pw / cols;
-  const cellH = ph / rows;
-
-  // Estende o xadrez suavemente na beirada externa
-  for (let r = -1; r <= rows; r++) {
-    for (let c = -1; c <= cols; c++) {
-      const rx = ox + c * cellW;
-      const ry = oy + r * cellH;
-      const clampedX = Math.max(ox - turfPadX, rx);
-      const clampedY = Math.max(oy - turfPadTop, ry);
-      const clampedW = Math.min(ox + pw + turfPadX, rx + cellW) - clampedX;
-      const clampedH = Math.min(oy + ph + turfPadBottom, ry + cellH) - clampedY;
-      if (clampedW <= 0 || clampedH <= 0) continue;
-
-      const rowEven = ((r % 2) + 2) % 2 === 0;
-      const colEven = ((c % 2) + 2) % 2 === 0;
-
-      if (rowEven && colEven) ctx.fillStyle = '#62b312';
-      else if (rowEven && !colEven) ctx.fillStyle = '#5aa80f';
-      else if (!rowEven && colEven) ctx.fillStyle = '#55a00d';
-      else ctx.fillStyle = '#4e960b';
-
-      ctx.fillRect(clampedX, clampedY, clampedW + 0.5, clampedH + 0.5);
-    }
-  }
-
-  // 5. Manchas sutis de desgaste/terra na grama (como nos prints 3, 4 e 5)
-  let seed = 7741;
-  const rand = () => {
-    seed = (seed * 16807) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
-  for (let i = 0; i < 42; i++) {
-    const sx = ox + (4 + rand() * (PITCH.width - 8)) * ppm;
-    const sy = oy + (4 + rand() * (PITCH.height - 8)) * ppm;
-    const rw = (0.5 + rand() * 1.1) * ppm;
-    const rh = (0.25 + rand() * 0.45) * ppm;
-    const rot = (rand() - 0.5) * 0.8;
-
-    ctx.save();
-    ctx.translate(sx, sy);
-    ctx.rotate(rot);
-    ctx.fillStyle = `rgba(138, 108, 42, ${0.12 + rand() * 0.14})`;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, rw, rh, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  // 6. Marca d'água sutil na grama atrás da linha de fundo norte (estilo ★ NSG do print 5!)
-  ctx.save();
-  ctx.font = `900 ${Math.round(2.4 * ppm)}px "Barlow Condensed", "Arial Narrow", sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
-  ctx.fillText('★ FUTBOLAZO', ox + 17 * ppm, oy - 2.6 * ppm);
-  ctx.fillText('★ FUTBOLAZO', ox + (PITCH.width - 17) * ppm, oy - 2.6 * ppm);
-  ctx.restore();
-
-  // 7. Faixa contínua de placas de publicidade atrás do gol norte (como no print 5!)
-  drawBakedAdBoards(ctx, ox, oy, pw, turfPadX, turfPadTop, ppm);
-
-  // 8. Linhas brancas finas e nítidas FIFA
-  ctx.strokeStyle = 'rgba(248, 250, 245, 0.92)';
-  ctx.lineWidth = Math.max(1.5, 0.13 * ppm);
-
-  // Perímetro
-  ctx.strokeRect(ox, oy, pw, ph);
-
-  // Meio-campo e círculo central
-  ctx.beginPath();
-  ctx.moveTo(ox, oy + ph / 2);
-  ctx.lineTo(ox + pw, oy + ph / 2);
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(ox + pw / 2, oy + ph / 2, PITCH.centerCircleRadius * ppm, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.fillStyle = '#f8faf5';
-  ctx.beginPath();
-  ctx.arc(ox + pw / 2, oy + ph / 2, 0.22 * ppm, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Grandes áreas, pequenas áreas, marcas de pênalti e meia-luas (Topo e Base)
-  const paW = PITCH.penaltyAreaWidth * ppm;
-  const paD = PITCH.penaltyAreaDepth * ppm;
-  const gaW = PITCH.goalAreaWidth * ppm;
-  const gaD = PITCH.goalAreaDepth * ppm;
-  const penDist = PITCH.penaltySpotDistance * ppm;
-  const cx = ox + pw / 2;
-
-  // Topo
-  ctx.strokeRect(cx - paW / 2, oy, paW, paD);
-  ctx.strokeRect(cx - gaW / 2, oy, gaW, gaD);
-  ctx.beginPath();
-  ctx.arc(cx, oy + penDist, 0.2 * ppm, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(cx, oy + penDist, PITCH.centerCircleRadius * ppm, 0.65, Math.PI - 0.65);
-  ctx.stroke();
-
-  // Base
-  ctx.strokeRect(cx - paW / 2, oy + ph - paD, paW, paD);
-  ctx.strokeRect(cx - gaW / 2, oy + ph - gaD, gaW, gaD);
-  ctx.beginPath();
-  ctx.arc(cx, oy + ph - penDist, 0.2 * ppm, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(
-    cx,
-    oy + ph - penDist,
-    PITCH.centerCircleRadius * ppm,
-    Math.PI + 0.65,
-    Math.PI * 2 - 0.65,
-  );
-  ctx.stroke();
-
-  // Arcos de escanteio
-  const cr = 1.0 * ppm;
-  ctx.beginPath();
-  ctx.arc(ox, oy, cr, 0, Math.PI / 2);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(ox + pw, oy, cr, Math.PI / 2, Math.PI);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(ox + pw, oy + ph, cr, Math.PI, Math.PI * 1.5);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(ox, oy + ph, cr, Math.PI * 1.5, Math.PI * 2);
-  ctx.stroke();
-
-  // 9. Bancos de reservas e áreas técnicas tracejadas na lateral esquerda (como prints 2 e 4!)
-  drawTechnicalBenches(ctx, ox, oy, ppm);
-
-  // 10. Fotógrafos / gandulas sentados atrás da linha de fundo norte (como print 5!)
-  drawSidelinePhotographers(ctx, ox, oy, ppm);
-
-  bakedStadiumCanvas = canvas;
-  return canvas;
-}
-
-function drawBakedGrandstands(
-  ctx: CanvasRenderingContext2D,
-  ox: number,
-  oy: number,
-  pw: number,
-  ph: number,
-  ppm: number,
-): void {
-  const fanColors = ['#c92424', '#1d4ea8', '#e5e7eb', '#232933', '#f0b918', '#1f7a38'];
-  const skinColors = ['#ecc096', '#d8a175', '#a97149'];
-  let seed = 9182;
-  const rand = () => {
-    seed = (seed * 48271) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
-
-  // Arquibancada NORTE (atrás do gol)
-  const northBottomY = oy - 6.8 * ppm;
-  const northTopY = 0;
-  ctx.fillStyle = '#dddad0';
-  ctx.fillRect(0, northTopY, ox * 2 + pw, northBottomY);
-
-  // Blocos de torcida norte separados por corredores claros
-  const aisleWidth = 2.1 * ppm;
-  const blockWidth = 14.5 * ppm;
-  const startX = ox - 2 * ppm;
-  const endX = ox + pw + 2 * ppm;
-
-  for (let bx = startX; bx < endX; bx += blockWidth + aisleWidth) {
-    const bw = Math.min(blockWidth, endX - bx);
-    // Degraus horizontais
-    for (let ry = northBottomY - 6; ry > northTopY + 4; ry -= 7.5) {
-      ctx.fillStyle = '#c8c5bc';
-      ctx.fillRect(bx, ry + 3, bw, 2);
-
-      for (let fx = bx + 3; fx < bx + bw - 3; fx += 6.2) {
-        if (rand() < 0.08) continue;
-        const shirt = fanColors[Math.floor(rand() * fanColors.length)];
-        const skin = skinColors[Math.floor(rand() * skinColors.length)];
-        // Corpo / camisa
-        ctx.fillStyle = shirt;
-        ctx.fillRect(fx - 2, ry - 1, 4.4, 4.2);
-        // Cabeça
-        ctx.fillStyle = skin;
-        ctx.beginPath();
-        ctx.arc(fx + 0.2, ry - 2.2, 1.7, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-  }
-
-  // Arquibancadas LATERAIS (esquerda e direita)
-  const leftRightX = ox - 8.6 * ppm;
-  const rightLeftX = ox + pw + 8.6 * ppm;
-  const sideBlockH = 19 * ppm;
-  const sideAisleH = 2.4 * ppm;
-
-  for (const side of ['left', 'right'] as const) {
-    const standX = side === 'left' ? 0 : rightLeftX;
-    const standW = side === 'left' ? leftRightX : EXTRA_RIGHT * ppm - 8.6 * ppm;
-    if (standW <= 8) continue;
-
-    ctx.fillStyle = '#e5e2d9';
-    ctx.fillRect(standX, oy - 2 * ppm, standW, ph + 4 * ppm);
-
-    for (let by = oy; by < oy + ph; by += sideBlockH + sideAisleH) {
-      const bh = Math.min(sideBlockH, oy + ph - by);
-      // Corredor / escada
-      ctx.fillStyle = '#f4f2ea';
-      ctx.fillRect(standX, by + bh, standW, sideAisleH);
-
-      for (let colX = standX + 5; colX < standX + standW - 4; colX += 7.2) {
-        ctx.fillStyle = '#cbc8bf';
-        ctx.fillRect(colX + 3, by, 1.5, bh);
-
-        for (let fy = by + 3; fy < by + bh - 3; fy += 6.2) {
-          if (rand() < 0.09) continue;
-          const shirt = fanColors[Math.floor(rand() * fanColors.length)];
-          const skin = skinColors[Math.floor(rand() * skinColors.length)];
-          ctx.fillStyle = shirt;
-          ctx.fillRect(colX - 2, fy - 2, 4.2, 4.2);
-          ctx.fillStyle = skin;
-          ctx.beginPath();
-          ctx.arc(colX + (side === 'left' ? 1.5 : -1.5), fy, 1.6, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-    }
-  }
-
-  // Borda/mureta separando arquibancada da pista
-  ctx.fillStyle = '#b9b6ad';
-  ctx.fillRect(0, northBottomY, ox * 2 + pw, 3);
-  ctx.fillRect(leftRightX, oy - 2 * ppm, 3, ph + 4 * ppm);
-  ctx.fillRect(rightLeftX - 3, oy - 2 * ppm, 3, ph + 4 * ppm);
-}
-
-function drawBakedAdBoards(
-  ctx: CanvasRenderingContext2D,
-  ox: number,
-  oy: number,
-  pw: number,
-  turfPadX: number,
-  turfPadTop: number,
-  ppm: number,
-): void {
-  const boards = [
-    { bg: '#1e3a8a', fg: '#ffffff', text: 'FUTBOLAZO' },
-    { bg: '#b91c1c', fg: '#ffffff', text: 'SERIE D BRASIL' },
-    { bg: '#0f766e', fg: '#fef08a', text: 'GUARANA SUL' },
-    { bg: '#1f2937', fg: '#38bdf8', text: 'BANCO REAL' },
-    { bg: '#ca8a04', fg: '#111827', text: 'CHUTEIRA 10' },
-  ];
-
-  const boardY = oy - turfPadTop - 1.15 * ppm;
-  const boardH = 1.15 * ppm;
-  const boardW = 10.5 * ppm;
-  const startX = ox - turfPadX;
-  const endX = ox + pw + turfPadX;
-
-  ctx.save();
-  ctx.font = `800 ${Math.round(boardH * 0.62)}px "Barlow Condensed", Arial, sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-
-  let idx = 0;
-  for (let x = startX; x < endX; x += boardW) {
-    const w = Math.min(boardW, endX - x);
-    const b = boards[idx % boards.length];
-    idx++;
-
-    // Fundo + brilho superior glossy estilo placa 2010
-    ctx.fillStyle = b.bg;
-    ctx.fillRect(x, boardY, w - 1.5, boardH);
-    ctx.fillStyle = 'rgba(255,255,255,0.22)';
-    ctx.fillRect(x, boardY, w - 1.5, boardH * 0.35);
-
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(x, boardY, w - 1.5, boardH);
-
-    if (w > 40) {
-      ctx.fillStyle = b.fg;
-      ctx.fillText(b.text, x + w / 2, boardY + boardH * 0.56);
-    }
-  }
-  ctx.restore();
-}
-
-function drawTechnicalBenches(
-  ctx: CanvasRenderingContext2D,
-  ox: number,
-  oy: number,
-  ppm: number,
-): void {
-  const benchPositionsY = [PITCH.centerY - 12, PITCH.centerY + 12];
-
-  ctx.save();
-  for (let i = 0; i < benchPositionsY.length; i++) {
-    const by = oy + benchPositionsY[i] * ppm;
-    const areaX = ox - 4.8 * ppm;
-    const areaW = 3.8 * ppm;
-    const areaH = 9.2 * ppm;
-
-    // Área técnica tracejada branca
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([5, 4]);
-    ctx.strokeRect(areaX, by - areaH / 2, areaW, areaH);
-    ctx.setLineDash([]);
-
-    // Cobertura do banco de reservas (translúcido azulado/prata)
-    const roofX = ox - 5.1 * ppm;
-    const roofW = 1.6 * ppm;
-    const roofH = 6.2 * ppm;
-    ctx.fillStyle = 'rgba(180, 198, 224, 0.78)';
-    ctx.fillRect(roofX, by - roofH / 2, roofW, roofH);
-    ctx.strokeStyle = '#64748b';
-    ctx.lineWidth = 1.2;
-    ctx.strokeRect(roofX, by - roofH / 2, roofW, roofH);
-
-    // Técnico na área técnica
-    const coachSprite = getCharacterSprite(
-      i === 0 ? KIT_COACH_HOME : KIT_COACH_AWAY,
-      'E',
-      'idle',
-      0,
-    );
-    const drawW = 1.55 * ppm;
-    const drawH = 1.8 * ppm;
-    ctx.drawImage(
-      coachSprite,
-      ox - 2.4 * ppm - drawW / 2,
-      by - drawH * 0.7,
-      drawW,
-      drawH,
-    );
-  }
-  ctx.restore();
-}
-
-function drawSidelinePhotographers(
-  ctx: CanvasRenderingContext2D,
-  ox: number,
-  oy: number,
-  ppm: number,
-): void {
-  // Pequenos fotógrafos/gandulas atrás da linha de fundo norte (esquerda e direita do gol)
-  const xs = [11, 13.5, 16.5, 20, 48, 51.5, 54.5, 57];
-  const vestColors = ['#d97706', '#2563eb', '#475569', '#16a34a'];
-
-  xs.forEach((mx, i) => {
-    const px = ox + mx * ppm;
-    const py = oy - 4.7 * ppm;
-    ctx.fillStyle = 'rgba(0,0,0,0.28)';
-    ctx.beginPath();
-    ctx.ellipse(px + 2, py + 3, 4.5, 3, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = vestColors[i % vestColors.length];
-    ctx.beginPath();
-    ctx.arc(px, py, 3.8, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#e6b88a';
-    ctx.beginPath();
-    ctx.arc(px, py - 1.2, 2.3, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Câmera escura apontada para o campo
-    ctx.fillStyle = '#111827';
-    ctx.fillRect(px - 1.5, py + 2.5, 3, 3.2);
-  });
 }
 
 export function renderArena(
@@ -509,7 +93,7 @@ export function renderArena(
   }
 
   ctx.save();
-  ctx.fillStyle = '#e5e2d9';
+  ctx.fillStyle = '#9e9990';
   ctx.fillRect(0, 0, viewportWidth, viewportHeight);
 
   // Transformação Mundo -> Tela (HD nítido 1:1)
@@ -517,14 +101,14 @@ export function renderArena(
   ctx.scale(ppm, ppm);
   ctx.translate(-camera.x, -camera.y);
 
-  // 1. Estádio + Gramado Xadrez pré-renderizado
+  // 1. Estádio Brasileiro + Gramado HD pré-renderizado (24 px/m)
   const stadiumImg = ensureBakedStadium();
   ctx.drawImage(
     stadiumImg,
-    -EXTRA_LEFT,
-    -EXTRA_TOP,
-    PITCH.width + EXTRA_LEFT + EXTRA_RIGHT,
-    PITCH.height + EXTRA_TOP + EXTRA_BOTTOM,
+    -STADIUM_LAYOUT.EXTRA_LEFT,
+    -STADIUM_LAYOUT.EXTRA_TOP,
+    PITCH.width + STADIUM_LAYOUT.EXTRA_LEFT + STADIUM_LAYOUT.EXTRA_RIGHT,
+    PITCH.height + STADIUM_LAYOUT.EXTRA_TOP + STADIUM_LAYOUT.EXTRA_BOTTOM,
   );
 
   // 2. Bandeirinhas de escanteio vermelhas (como no print 5!)
@@ -533,9 +117,17 @@ export function renderArena(
   // 3. Prévia discreta de curva/mira quando mirando/carregando chute
   drawAimPreview(ctx, state);
 
-  // 4. Fundo da rede dos gols (com sombra diagonal realista no gramado!)
-  drawGoalShadowAndNet(ctx, PITCH.topGoal, state.netRippleTop, state.time);
-  drawGoalShadowAndNet(ctx, PITCH.bottomGoal, state.netRippleBottom, state.time);
+  // 4. Camada traseira dos Dois Gols 2.5D (sombras solares, estacas, chão e fundo da rede)
+  drawGoal25DBack(ctx, PITCH.topGoal, {
+    ripple: state.netRippleTop,
+    impactX: state.netImpactTopX,
+    time: state.time,
+  });
+  drawGoal25DBack(ctx, PITCH.bottomGoal, {
+    ripple: state.netRippleBottom,
+    impactX: state.netImpactBottomX,
+    time: state.time,
+  });
 
   // 5. Indicador diegético da bola no chão (halo/estrela sutil estilo NSS 5!)
   drawBallGroundHalo(ctx, state.ball);
@@ -544,6 +136,11 @@ export function renderArena(
   drawPlayerGreenArrow(ctx, state.player, state.aimWorld);
 
   // 7. Entidades ordenadas por profundidade Y (3/4 top-down)
+  const ballOverGoalRoof =
+    state.ball.inGoal === null &&
+    state.ball.z >= PITCH.goalHeight * 0.96 &&
+    (state.ball.y < 1.5 || state.ball.y > PITCH.height - 1.5);
+
   type DrawItem = { sortY: number; draw: () => void };
   const items: DrawItem[] = [];
 
@@ -564,13 +161,15 @@ export function renderArena(
     draw: () => drawPlayer(ctx, state.player),
   });
 
-  items.push({
-    sortY: state.ball.y + 0.12,
-    draw: () => {
-      drawBallTrail(ctx, state.ball);
-      drawBall(ctx, state.ball);
-    },
-  });
+  if (!ballOverGoalRoof) {
+    items.push({
+      sortY: state.ball.y + 0.12,
+      draw: () => {
+        drawBallTrail(ctx, state.ball);
+        drawBall(ctx, state.ball);
+      },
+    });
+  }
 
   items.sort((a, b) => a.sortY - b.sortY);
   for (const item of items) {
@@ -580,14 +179,42 @@ export function renderArena(
   // 8. Barra fina flutuando acima da cabeça do atleta (Stamina + Força do chute)
   drawPlayerOverheadBars(ctx, state.player);
 
-  // 9. Traves e travessão em primeiro plano
-  drawGoalFrontFrame(ctx, PITCH.topGoal);
-  drawGoalFrontFrame(ctx, PITCH.bottomGoal);
+  // 9. Camada frontal dos Dois Gols 2.5D (teto da rede, postes cilíndricos e travessão elevado)
+  drawGoal25DFront(ctx, PITCH.topGoal, {
+    ripple: state.netRippleTop,
+    impactX: state.netImpactTopX,
+    time: state.time,
+  });
+  drawGoal25DFront(ctx, PITCH.bottomGoal, {
+    ripple: state.netRippleBottom,
+    impactX: state.netImpactBottomX,
+    time: state.time,
+  });
+
+  // Se a bola passou por cima do travessão/teto do gol, renderiza acima da rede
+  if (ballOverGoalRoof) {
+    drawBallTrail(ctx, state.ball);
+    drawBall(ctx, state.ball);
+  }
 
   // 10. Partículas sutis
   drawParticles(ctx, state.particles);
 
   ctx.restore();
+
+  // 10.5. Atmosfera sutil de luz solar de fim de tarde + vinheta discreta nas bordas
+  const vig = ctx.createRadialGradient(
+    viewportWidth / 2,
+    viewportHeight / 2,
+    viewportWidth * 0.36,
+    viewportWidth / 2,
+    viewportHeight / 2,
+    viewportWidth * 0.72,
+  );
+  vig.addColorStop(0, 'rgba(255, 244, 210, 0.02)');
+  vig.addColorStop(1, 'rgba(12, 22, 10, 0.14)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, viewportWidth, viewportHeight);
 
   // 11. Minimapa / Radar verde translúcido na lateral esquerda central (como nos prints 3, 4 e 5!)
   drawMinimapRadar(ctx, viewportHeight, state);
@@ -599,7 +226,8 @@ export function renderArena(
 }
 
 function drawCornerFlags(ctx: CanvasRenderingContext2D, time: number): void {
-  const wave = Math.sin(time * 7) * 0.12;
+  const wave = Math.sin(time * 7) * 0.1;
+  const flagHeight = 1.5;
   const corners = [
     { x: 0, y: 0 },
     { x: PITCH.width, y: 0 },
@@ -608,131 +236,35 @@ function drawCornerFlags(ctx: CanvasRenderingContext2D, time: number): void {
   ];
 
   for (const c of corners) {
-    // Sombra
-    ctx.strokeStyle = 'rgba(0,0,0,0.28)';
-    ctx.lineWidth = 0.08;
+    const top = project25D(c.x, c.y, flagHeight);
+    const sh = projectSunShadow(c.x, c.y, flagHeight);
+
+    // Sombra solar alinhada aos gols
+    ctx.strokeStyle = 'rgba(10, 24, 6, 0.28)';
+    ctx.lineWidth = 0.09;
+    ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(c.x, c.y);
-    ctx.lineTo(c.x + 0.65, c.y + 0.35);
+    ctx.lineTo(sh.x, sh.y);
     ctx.stroke();
 
-    // Haste
+    // Haste branca
     ctx.strokeStyle = '#f8fafc';
     ctx.lineWidth = 0.08;
     ctx.beginPath();
     ctx.moveTo(c.x, c.y);
-    ctx.lineTo(c.x, c.y - 0.95);
+    ctx.lineTo(top.x, top.y);
     ctx.stroke();
 
-    // Bandeirinha vermelha
+    // Flâmula vermelha ondulando ao vento
     ctx.fillStyle = '#dc2626';
     ctx.beginPath();
-    ctx.moveTo(c.x, c.y - 0.95);
-    ctx.lineTo(c.x + 0.55, c.y - 0.78 + wave);
-    ctx.lineTo(c.x, c.y - 0.58);
+    ctx.moveTo(top.x, top.y);
+    ctx.lineTo(top.x + 0.56, top.y + 0.16 + wave);
+    ctx.lineTo(top.x, top.y + 0.34);
     ctx.closePath();
     ctx.fill();
   }
-}
-
-function drawGoalShadowAndNet(
-  ctx: CanvasRenderingContext2D,
-  goal: GoalBounds,
-  ripple: number,
-  time: number,
-): void {
-  const w = goal.rightX - goal.leftX;
-  const depth = Math.abs(goal.backY - goal.lineY);
-  const topY = Math.min(goal.lineY, goal.backY);
-  const wave = ripple > 0.02 ? Math.sin(time * 28) * ripple * 0.25 : 0;
-
-  ctx.save();
-
-  // Sombra diagonal realista do gol projetada no gramado (para direita-baixo, como no print 5!)
-  if (goal.side === 'top') {
-    ctx.fillStyle = 'rgba(15, 32, 8, 0.28)';
-    ctx.beginPath();
-    ctx.moveTo(goal.leftX, goal.lineY);
-    ctx.lineTo(goal.leftX + 1.15, goal.lineY - 1.35);
-    ctx.lineTo(goal.rightX + 1.15, goal.lineY - 1.35);
-    ctx.lineTo(goal.rightX, goal.lineY);
-    ctx.closePath();
-    ctx.fill();
-
-    // Sombra dos postes para a direita
-    ctx.strokeStyle = 'rgba(15, 32, 8, 0.34)';
-    ctx.lineWidth = 0.18;
-    ctx.beginPath();
-    ctx.moveTo(goal.rightX, goal.lineY);
-    ctx.lineTo(goal.rightX + 1.25, goal.lineY - 1.4);
-    ctx.moveTo(goal.rightX, goal.backY);
-    ctx.lineTo(goal.rightX + 1.25, goal.backY - 0.4);
-    ctx.stroke();
-  }
-
-  // Sombra interna leve da rede
-  ctx.fillStyle = 'rgba(18, 28, 14, 0.2)';
-  ctx.fillRect(goal.leftX, topY, w, depth);
-
-  // Malha fina retangular branca da rede
-  ctx.strokeStyle = 'rgba(245, 248, 242, 0.62)';
-  ctx.lineWidth = 0.05;
-
-  const cols = 16;
-  for (let i = 1; i < cols; i++) {
-    const x = goal.leftX + (w * i) / cols;
-    ctx.beginPath();
-    ctx.moveTo(x, topY + wave * 0.5);
-    ctx.lineTo(x, topY + depth);
-    ctx.stroke();
-  }
-
-  const rows = 5;
-  for (let j = 1; j < rows; j++) {
-    const y = topY + (depth * j) / rows + wave * (1 - j / rows);
-    ctx.beginPath();
-    ctx.moveTo(goal.leftX, y);
-    ctx.lineTo(goal.rightX, y);
-    ctx.stroke();
-  }
-
-  ctx.restore();
-}
-
-function drawGoalFrontFrame(ctx: CanvasRenderingContext2D, goal: GoalBounds): void {
-  const barLift = goal.side === 'top' ? 0.55 : -0.55;
-
-  ctx.save();
-  // Base traseira escura da rede
-  ctx.strokeStyle = '#334155';
-  ctx.lineWidth = 0.11;
-  ctx.beginPath();
-  ctx.moveTo(goal.leftX, goal.lineY);
-  ctx.lineTo(goal.leftX, goal.backY);
-  ctx.lineTo(goal.rightX, goal.backY);
-  ctx.lineTo(goal.rightX, goal.lineY);
-  ctx.stroke();
-
-  // Traves e travessão brancos com contorno nítido
-  ctx.strokeStyle = '#1e293b';
-  ctx.lineWidth = 0.22;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(goal.leftX, goal.lineY);
-  ctx.lineTo(goal.leftX, goal.lineY - barLift);
-  ctx.lineTo(goal.rightX, goal.lineY - barLift);
-  ctx.lineTo(goal.rightX, goal.lineY);
-  ctx.stroke();
-
-  ctx.strokeStyle = '#f8fafc';
-  ctx.lineWidth = 0.13;
-  ctx.beginPath();
-  ctx.moveTo(goal.leftX, goal.lineY);
-  ctx.lineTo(goal.leftX, goal.lineY - barLift);
-  ctx.lineTo(goal.rightX, goal.lineY - barLift);
-  ctx.lineTo(goal.rightX, goal.lineY);
-  ctx.stroke();
-  ctx.restore();
 }
 
 function drawAimPreview(ctx: CanvasRenderingContext2D, state: ArenaRenderState): void {
@@ -761,7 +293,7 @@ function drawAimPreview(ctx: CanvasRenderingContext2D, state: ArenaRenderState):
       ? `rgba(255, 224, 51, ${alpha})`
       : `rgba(255, 255, 255, ${alpha})`;
     ctx.beginPath();
-    ctx.arc(pt.x, pt.y - pt.z * 0.35, radius, 0, Math.PI * 2);
+    ctx.arc(pt.x, pt.y - pt.z * PROJECTION_25D.Z_LIFT, radius, 0, Math.PI * 2);
     ctx.fill();
   });
 
@@ -930,8 +462,8 @@ function drawBallTrail(ctx: CanvasRenderingContext2D, ball: BallState): void {
     ctx.lineWidth = Math.max(0.05, progress * 0.22);
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(prev.x, prev.y - prev.z * 0.42);
-    ctx.lineTo(curr.x, curr.y - curr.z * 0.42);
+    ctx.moveTo(prev.x, prev.y - prev.z * PROJECTION_25D.Z_LIFT);
+    ctx.lineTo(curr.x, curr.y - curr.z * PROJECTION_25D.Z_LIFT);
     ctx.stroke();
   }
   ctx.restore();
@@ -939,19 +471,19 @@ function drawBallTrail(ctx: CanvasRenderingContext2D, ball: BallState): void {
 
 function drawBall(ctx: CanvasRenderingContext2D, ball: BallState): void {
   const baseRadius = 0.3;
-  const heightScale = 1 + Math.min(0.55, ball.z * 0.12);
+  const heightScale = 1 + Math.min(0.45, ball.z * 0.1);
   const drawRadius = baseRadius * heightScale;
-  const liftY = ball.z * 0.42;
+  const liftY = ball.z * PROJECTION_25D.Z_LIFT;
 
   ctx.save();
-  // Sombra no gramado
-  const shadowScale = Math.max(0.42, 1 - ball.z * 0.08);
+  // Sombra no gramado alinhada à mesma direção solar dos gols 2.5D
+  const shadowScale = Math.max(0.45, 1 - ball.z * 0.08);
   const shadowAlpha = Math.max(0.14, 0.36 - ball.z * 0.04);
   ctx.fillStyle = `rgba(10, 22, 6, ${shadowAlpha})`;
   ctx.beginPath();
   ctx.ellipse(
-    ball.x + 0.14 + ball.z * 0.16,
-    ball.y + 0.14 + ball.z * 0.1,
+    ball.x + 0.12 + ball.z * PROJECTION_25D.SUN_DX * 0.35,
+    ball.y + 0.1 + ball.z * PROJECTION_25D.SUN_DY * 0.35,
     baseRadius * shadowScale * 1.1,
     baseRadius * shadowScale * 0.78,
     0,

@@ -74,6 +74,8 @@ export class TrainingArenaEngine {
   private callout: FloatingCallout | null = null;
   private netRippleTop = 0;
   private netRippleBottom = 0;
+  private netImpactTopX = PITCH.centerX;
+  private netImpactBottomX = PITCH.centerX;
 
   // Estatísticas
   private drill: TrainingDrill = 'freeplay';
@@ -352,8 +354,10 @@ export class TrainingArenaEngine {
 
     if (side === 'top') {
       this.netRippleTop = 1.0;
+      this.netImpactTopX = this.ball.x;
     } else {
       this.netRippleBottom = 1.0;
+      this.netImpactBottomX = this.ball.x;
     }
 
     const kmh = Math.round(speed * 3.6);
@@ -387,7 +391,7 @@ export class TrainingArenaEngine {
     const minX = -12 + halfViewW;
     const maxX = PITCH.width + 12 - halfViewW;
     const minY = -13 + halfViewH;
-    const maxY = PITCH.height + 10 - halfViewH;
+    const maxY = PITCH.height + 13 - halfViewH;
 
     if (minX < maxX) {
       this.camera.x = Math.max(minX, Math.min(maxX, this.camera.x));
@@ -423,6 +427,8 @@ export class TrainingArenaEngine {
       curveSetting: this.curveSetting,
       netRippleTop: this.netRippleTop,
       netRippleBottom: this.netRippleBottom,
+      netImpactTopX: this.netImpactTopX,
+      netImpactBottomX: this.netImpactBottomX,
       celebrationTimer: this.celebrationTimer,
       particles: this.particles,
       callout: this.callout,
