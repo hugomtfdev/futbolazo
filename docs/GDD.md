@@ -28,8 +28,8 @@
 
 ---
 
-## 4. Mecânicas da Partida (Tempo Real 2D Top-Down)
-* **Visão:** Top-down 2D com câmera suave acompanhando o jogador (com leve antecipação na direção da bola/mira).
+## 4. Mecânicas da Partida (Tempo Real 2D Vertical — Pixel Art 3/4)
+* **Visão:** Campo **vertical (`68m x 105m`)** em **Pixel Art 16-bit Top-Down 3/4 inclinado** (estilo *New Star Soccer 5* / *Sensible Soccer*), atacando para cima sob luz do dia ensolarada, com câmera suave acompanhando o jogador.
 * **Controles base (Teclado + Mouse):**
   * `WASD` / Setas: movimentação do jogador em 8 direções / analógico suave.
   * `Shift`: corrida rápida (consome stamina).

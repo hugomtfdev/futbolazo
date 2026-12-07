@@ -4,6 +4,23 @@ Registro cronológico das decisões, entregas e aprendizados da nossa dupla indi
 
 ---
 
+## [2026-12-07] — Sprint 1.5: Direção de Arte Pixel Art 16-bit & Campo Vertical
+### Decisão Criativa
+- Pivot visual aprovado antes da Sprint 2 para eliminar a estética genérica de web app e estabelecer a identidade autêntica do **Futbolazo**: **Pixel Art 16-bit Top-Down 3/4 inclinado**, **dia ensolarado vibrante** e **campo vertical nativo (`68m x 105m`)** atacando para o topo.
+
+### Entregas Realizadas
+- **Direção de Arte (`docs/ART_DIRECTION.md`):** Paleta oficial 16-bit ensolarada, regras de resolução pixel-perfect e padrões de UI esportiva retrô.
+- **Orientação Vertical Nativa (`pitch.ts`, `ball.ts`, `goalkeeper.ts`, `trainingArenaEngine.ts`):** Campo `68m x 105m`, gol de ataque no topo (`y = 0`), goleiro deslocando/mergulhando no eixo horizontal (`X`) e modos Livre, Falta c/ Barreira e Pênalti reposicionados verticalmente.
+- **Motor de Sprites Pixel Art 3/4 (`src/engine/renderer/pixelSprites.ts`):** Sprites desenhados pixel a pixel com troca dinâmica de uniforme, animações de corrida em 4 direções, mergulho do goleiro, bola pixelada girando em 4 frames e torcedores pixelados.
+- **Renderizador Pixel-Perfect (`src/engine/renderer/arenaRenderer.ts`):** Buffer virtual de baixa resolução ampliado com `imageSmoothingEnabled = false`, gramado texturizado pré-renderizado, placas de publicidade retrô, bandeirinhas animadas, ordenação de profundidade `Y` e arquibancadas com torcida comemorando gols.
+- **UI Retrô Esportiva (`index.html`, `src/index.css`, `src/ui/App.tsx`, `src/ui/screens/TrainingArenaScreen.tsx`):** Tipografia pixel (`Press Start 2P` + `Silkscreen`), painéis com borda sólida e sombra dura (zero blur/glassmorphism), prévia animada em pixel art no menu, placar retrô de TV esportiva, barra de fôlego em blocos e medidor visual de ponto de impacto da curva.
+- **Testes:** 13 testes unitários atualizados e passando no eixo vertical.
+
+### Próximo Passo
+- Validar visual e sensação de jogo no playtest e iniciar **Sprint 2 — Vertical Slice da Partida em Tempo Real**.
+
+---
+
 ## [2026-12-07] — Sprint 1: O "Brinquedo" da Bola (Arena de Treino 2D)
 ### Entregas Realizadas
 - **Campo & Física 2.5D (`src/engine/match/pitch.ts`, `src/engine/physics/ball.ts`):** Dimensões oficiais FIFA (105m x 68m), gravidade, quique com restituição na grama, atrito, **efeito Magnus (curva)**, colisão circular nas traves e travessão, detecção de gol e confinamento na rede.

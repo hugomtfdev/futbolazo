@@ -53,7 +53,7 @@ export function createPlayer(x = PITCH.centerX, y = PITCH.centerY): PlayerState 
     y,
     vx: 0,
     vy: 0,
-    facing: 0,
+    facing: -Math.PI / 2,
     radius: PLAYER_CONSTANTS.RADIUS,
     stamina: 100,
     hasBall: false,

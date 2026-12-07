@@ -16,32 +16,32 @@ export interface BallState {
   vy: number;
   vz: number;
   /**
-   * Efeito lateral (spin): valores positivos curvam para a direita da trajetória,
-   * negativos curvam para a esquerda. Faixa típica: -1.0 a +1.0 (multiplicado internamente).
+   * Efeito lateral (spin): valores positivos curvam para a direita da trajetória
+   * (ao chutar para cima/norte, +spin curva para +X / direita; -spin curva para -X / esquerda).
    */
   spin: number;
   radius: number;
   rotation: number;
-  inGoal: 'left' | 'right' | null;
+  inGoal: 'top' | 'bottom' | null;
   trail: BallTrailPoint[];
 }
 
 export type BallEvent =
   | { type: 'bounce'; intensity: number }
   | { type: 'post_hit'; intensity: number; x: number; y: number }
-  | { type: 'goal'; side: 'left' | 'right'; speed: number };
+  | { type: 'goal'; side: 'top' | 'bottom'; speed: number };
 
 export const BALL_CONSTANTS = {
   RADIUS: 0.24,
-  GRAVITY: 14.5, // Levemente ajustado para sensação arcade responsiva em 2D top-down
+  GRAVITY: 14.5,
   BOUNCE_RESTITUTION: 0.58,
-  GROUND_DRAG: 1.55, // Desaceleração exponencial no gramado
-  AIR_DRAG: 0.34, // Arrasto aerodinâmico no ar
-  MAGNUS_STRENGTH: 0.62, // Intensidade da curva proporcional à velocidade
+  GROUND_DRAG: 1.55,
+  AIR_DRAG: 0.34,
+  MAGNUS_STRENGTH: 0.62,
   SPIN_DECAY_AIR: 0.45,
   SPIN_DECAY_GROUND: 2.4,
   STOP_SPEED_THRESHOLD: 0.12,
-  MAX_TRAIL_POINTS: 26,
+  MAX_TRAIL_POINTS: 24,
 };
 
 export function createBall(x = PITCH.centerX, y = PITCH.centerY): BallState {
@@ -62,9 +62,9 @@ export function createBall(x = PITCH.centerX, y = PITCH.centerY): BallState {
 
 export interface KickParams {
   direction: Vec2;
-  speed: number; // m/s (ex.: 14 para passe, 26-34 para chute forte)
-  loft: number; // velocidade vertical inicial vz (m/s)
-  spin: number; // -1..1 (curva lateral)
+  speed: number;
+  loft: number;
+  spin: number;
 }
 
 export function kickBall(ball: BallState, params: KickParams): void {
@@ -93,7 +93,6 @@ function resolvePostCollision(
     const nx = dx / dist;
     const ny = dy / dist;
 
-    // Empurra para fora da trave
     ball.x = postX + nx * minDist;
     ball.y = postY + ny * minDist;
 
@@ -115,37 +114,37 @@ function resolvePostCollision(
 
 function checkGoalCrossing(
   ball: BallState,
-  prevX: number,
+  prevY: number,
   goal: GoalBounds,
   events: BallEvent[],
 ): void {
   if (ball.inGoal !== null) return;
 
-  const crossedRight =
-    goal.side === 'right' && prevX <= goal.lineX && ball.x > goal.lineX;
-  const crossedLeft =
-    goal.side === 'left' && prevX >= goal.lineX && ball.x < goal.lineX;
+  const crossedTop =
+    goal.side === 'top' && prevY >= goal.lineY && ball.y < goal.lineY;
+  const crossedBottom =
+    goal.side === 'bottom' && prevY <= goal.lineY && ball.y > goal.lineY;
 
-  if (!crossedRight && !crossedLeft) return;
+  if (!crossedTop && !crossedBottom) return;
 
   const withinPosts =
-    ball.y > goal.topY + ball.radius * 0.4 &&
-    ball.y < goal.bottomY - ball.radius * 0.4;
+    ball.x > goal.leftX + ball.radius * 0.4 &&
+    ball.x < goal.rightX - ball.radius * 0.4;
 
   if (!withinPosts) return;
 
-  // Travessão (colisão se bater na faixa da barra superior)
+  // Travessão
   const crossbarMin = goal.height - 0.14;
   const crossbarMax = goal.height + 0.24;
   if (ball.z >= crossbarMin && ball.z <= crossbarMax) {
-    ball.x = goal.side === 'right' ? goal.lineX - ball.radius : goal.lineX + ball.radius;
-    ball.vx = -ball.vx * 0.65;
+    ball.y = goal.side === 'top' ? goal.lineY + ball.radius : goal.lineY - ball.radius;
+    ball.vy = -ball.vy * 0.65;
     ball.vz = Math.abs(ball.vz) * 0.5 + 2.5;
     events.push({
       type: 'post_hit',
       intensity: Math.min(1, Math.hypot(ball.vx, ball.vy) / 20),
-      x: goal.lineX,
-      y: ball.y,
+      x: ball.x,
+      y: goal.lineY,
     });
     return;
   }
@@ -164,24 +163,24 @@ function checkGoalCrossing(
 function confineInsideGoalNet(ball: BallState, goal: GoalBounds): void {
   const netDamping = 0.32;
 
-  if (goal.side === 'right' && ball.x > goal.backX - ball.radius) {
-    ball.x = goal.backX - ball.radius;
-    ball.vx = -Math.abs(ball.vx) * netDamping;
-    ball.vy *= 0.55;
+  if (goal.side === 'top' && ball.y < goal.backY + ball.radius) {
+    ball.y = goal.backY + ball.radius;
+    ball.vy = Math.abs(ball.vy) * netDamping;
+    ball.vx *= 0.55;
   }
-  if (goal.side === 'left' && ball.x < goal.backX + ball.radius) {
-    ball.x = goal.backX + ball.radius;
-    ball.vx = Math.abs(ball.vx) * netDamping;
-    ball.vy *= 0.55;
+  if (goal.side === 'bottom' && ball.y > goal.backY - ball.radius) {
+    ball.y = goal.backY - ball.radius;
+    ball.vy = -Math.abs(ball.vy) * netDamping;
+    ball.vx *= 0.55;
   }
 
-  if (ball.y < goal.topY + ball.radius) {
-    ball.y = goal.topY + ball.radius;
-    ball.vy = Math.abs(ball.vy) * netDamping;
+  if (ball.x < goal.leftX + ball.radius) {
+    ball.x = goal.leftX + ball.radius;
+    ball.vx = Math.abs(ball.vx) * netDamping;
   }
-  if (ball.y > goal.bottomY - ball.radius) {
-    ball.y = goal.bottomY - ball.radius;
-    ball.vy = -Math.abs(ball.vy) * netDamping;
+  if (ball.x > goal.rightX - ball.radius) {
+    ball.x = goal.rightX - ball.radius;
+    ball.vx = -Math.abs(ball.vx) * netDamping;
   }
 
   if (ball.z > goal.height - ball.radius) {
@@ -192,12 +191,13 @@ function confineInsideGoalNet(ball: BallState, goal: GoalBounds): void {
 
 export function stepBallPhysics(ball: BallState, dt: number): BallEvent[] {
   const events: BallEvent[] = [];
-  const prevX = ball.x;
+  const prevY = ball.y;
 
   // 1. Efeito Magnus (curva perpendicular ao vetor velocidade horizontal)
   const horizontalSpeed = length({ x: ball.vx, y: ball.vy });
   if (horizontalSpeed > 0.5 && Math.abs(ball.spin) > 0.005) {
-    // Vetor perpendicular à direita da direção de movimento: (-vy, vx) / speed
+    // Em coordenadas de tela (Y cresce para baixo):
+    // perpendicular à direita da direção (vx, vy) é (-vy, vx) / speed
     const perpX = -ball.vy / horizontalSpeed;
     const perpY = ball.vx / horizontalSpeed;
     const airFactor = ball.z > 0.05 ? 1.0 : 0.48;
@@ -250,26 +250,25 @@ export function stepBallPhysics(ball: BallState, dt: number): BallEvent[] {
     ball.spin = 0;
   }
 
-  // Rotação visual da bola proporcional à velocidade + spin
-  ball.rotation += (newSpeed * 0.45 + Math.abs(ball.spin) * 4) * dt;
+  ball.rotation += (newSpeed * 0.55 + Math.abs(ball.spin) * 4.5) * dt;
 
-  // 5. Traves e detecção de gol
-  for (const goal of [PITCH.leftGoal, PITCH.rightGoal]) {
-    resolvePostCollision(ball, goal.lineX, goal.topY, events);
-    resolvePostCollision(ball, goal.lineX, goal.bottomY, events);
-    checkGoalCrossing(ball, prevX, goal, events);
+  // 5. Traves e detecção de gol (topo e base)
+  for (const goal of [PITCH.topGoal, PITCH.bottomGoal]) {
+    resolvePostCollision(ball, goal.leftX, goal.lineY, events);
+    resolvePostCollision(ball, goal.rightX, goal.lineY, events);
+    checkGoalCrossing(ball, prevY, goal, events);
   }
 
-  if (ball.inGoal === 'right') {
-    confineInsideGoalNet(ball, PITCH.rightGoal);
-  } else if (ball.inGoal === 'left') {
-    confineInsideGoalNet(ball, PITCH.leftGoal);
+  if (ball.inGoal === 'top') {
+    confineInsideGoalNet(ball, PITCH.topGoal);
+  } else if (ball.inGoal === 'bottom') {
+    confineInsideGoalNet(ball, PITCH.bottomGoal);
   } else {
-    // Placas de publicidade ao redor do campo na arena de treino
-    const minX = -PITCH.margin + 1.2;
-    const maxX = PITCH.width + PITCH.margin - 1.2;
-    const minY = -PITCH.margin + 1.2;
-    const maxY = PITCH.height + PITCH.margin - 1.2;
+    // Placas de publicidade ao redor do campo
+    const minX = -PITCH.margin + 3.2;
+    const maxX = PITCH.width + PITCH.margin - 3.2;
+    const minY = -PITCH.margin + 3.8;
+    const maxY = PITCH.height + PITCH.margin - 3.8;
 
     if (ball.x < minX) {
       ball.x = minX;
@@ -288,11 +287,11 @@ export function stepBallPhysics(ball: BallState, dt: number): BallEvent[] {
     }
   }
 
-  // 6. Rastro da bola (para leitura visual de curva e força)
+  // 6. Rastro da bola
   for (const p of ball.trail) {
     p.age += dt;
   }
-  ball.trail = ball.trail.filter((p) => p.age < 0.45);
+  ball.trail = ball.trail.filter((p) => p.age < 0.42);
   if (newSpeed > 4.5 || ball.z > 0.2) {
     ball.trail.push({ x: ball.x, y: ball.y, z: ball.z, age: 0 });
     if (ball.trail.length > BALL_CONSTANTS.MAX_TRAIL_POINTS) {
@@ -303,9 +302,6 @@ export function stepBallPhysics(ball: BallState, dt: number): BallEvent[] {
   return events;
 }
 
-/**
- * Simula uma prévia leve da trajetória inicial da bola para desenhar a mira com curva.
- */
 export function predictBallPath(
   originX: number,
   originY: number,

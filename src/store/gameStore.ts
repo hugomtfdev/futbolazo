@@ -9,7 +9,7 @@ interface GameStoreState {
 }
 
 export const useGameStore = create<GameStoreState>((set) => ({
-  version: '0.2.0',
+  version: '0.2.5',
   activeScreen: 'home',
   setActiveScreen: (screen) => set({ activeScreen: screen }),
 }));

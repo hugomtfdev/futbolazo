@@ -4,20 +4,20 @@ import { createBall, kickBall, stepBallPhysics } from '@/engine/physics/ball';
 import { createPlayer, stepPlayer } from '@/engine/match/player';
 import { createGoalkeeper, stepGoalkeeper } from '@/engine/ai/goalkeeper';
 
-describe('player controller and goalkeeper AI', () => {
-  it('moves player, drains stamina on sprint, and controls nearby ball', () => {
-    const player = createPlayer(50, 34);
-    const ball = createBall(50.5, 34);
+describe('vertical player controller and goalkeeper AI', () => {
+  it('moves player upward, drains stamina on sprint, and controls nearby ball', () => {
+    const player = createPlayer(PITCH.centerX, 40);
+    const ball = createBall(PITCH.centerX, 39.4);
 
     for (let i = 0; i < 30; i++) {
       stepPlayer(
         player,
         ball,
         {
-          moveX: 1,
-          moveY: 0,
+          moveX: 0,
+          moveY: -1,
           sprint: true,
-          aimWorld: { x: 80, y: 34 },
+          aimWorld: { x: PITCH.centerX, y: 0 },
           chargingShot: false,
           releaseShot: false,
           quickPass: false,
@@ -27,17 +27,16 @@ describe('player controller and goalkeeper AI', () => {
       );
     }
 
-    expect(player.x).toBeGreaterThan(52);
+    expect(player.y).toBeLessThan(38);
     expect(player.stamina).toBeLessThan(100);
     expect(player.hasBall).toBe(true);
     expect(Math.hypot(ball.x - player.x, ball.y - player.y)).toBeLessThan(1.4);
   });
 
-  it('charges and releases a curved shot toward the mouse aim', () => {
-    const player = createPlayer(70, 34);
-    const ball = createBall(70.6, 34);
+  it('charges and releases a curved shot upward toward the top goal', () => {
+    const player = createPlayer(PITCH.centerX, 28);
+    const ball = createBall(PITCH.centerX, 27.4);
 
-    // Carrega o chute por 0.5s
     for (let i = 0; i < 30; i++) {
       stepPlayer(
         player,
@@ -46,7 +45,7 @@ describe('player controller and goalkeeper AI', () => {
           moveX: 0,
           moveY: 0,
           sprint: false,
-          aimWorld: { x: 105, y: 34 },
+          aimWorld: { x: PITCH.centerX, y: 0 },
           chargingShot: true,
           releaseShot: false,
           quickPass: false,
@@ -63,7 +62,7 @@ describe('player controller and goalkeeper AI', () => {
         moveX: 0,
         moveY: 0,
         sprint: false,
-        aimWorld: { x: 105, y: 34 },
+        aimWorld: { x: PITCH.centerX, y: 0 },
         chargingShot: false,
         releaseShot: true,
         quickPass: false,
@@ -75,14 +74,14 @@ describe('player controller and goalkeeper AI', () => {
     expect(res.kicked).toBe(true);
     expect(res.kickKind).toBe('shot');
     expect(player.hasBall).toBe(false);
-    expect(ball.vx).toBeGreaterThan(15);
+    expect(ball.vy).toBeLessThan(-15);
     expect(ball.spin).toBeGreaterThan(0.4);
   });
 
-  it('goalkeeper saves a shot fired straight at the center of the goal', () => {
+  it('goalkeeper saves a shot fired straight at the top goal center', () => {
     const gk = createGoalkeeper();
-    const ball = createBall(PITCH.width - 14, PITCH.centerY);
-    kickBall(ball, { direction: { x: 1, y: 0 }, speed: 20, loft: 0.8, spin: 0 });
+    const ball = createBall(PITCH.centerX, 14);
+    kickBall(ball, { direction: { x: 0, y: -1 }, speed: 20, loft: 0.8, spin: 0 });
 
     let saved = false;
     for (let i = 0; i < 60; i++) {
@@ -96,6 +95,6 @@ describe('player controller and goalkeeper AI', () => {
 
     expect(saved).toBe(true);
     expect(ball.inGoal).toBeNull();
-    expect(ball.vx).toBeLessThan(0);
+    expect(ball.vy).toBeGreaterThan(0);
   });
 });

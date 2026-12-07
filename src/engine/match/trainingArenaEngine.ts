@@ -19,6 +19,7 @@ import {
 } from '@/engine/ai/goalkeeper';
 import {
   renderArena,
+  VIRTUAL_PPM,
   type CameraState,
   type FloatingCallout,
   type Particle,
@@ -56,25 +57,27 @@ export class TrainingArenaEngine {
   private elapsedTime = 0;
   private hudEmitTimer = 0;
   private autoResetTimer = 0;
+  private celebrationTimer = 0;
 
   private ball: BallState = createBall();
   private player: PlayerState = createPlayer();
   private goalkeeper: GoalkeeperState = createGoalkeeper();
   private wall: WallDummy[] = [];
   private camera: CameraState = {
-    x: PITCH.width * 0.72,
-    y: PITCH.centerY,
-    pixelsPerMeter: 18,
+    x: PITCH.centerX,
+    y: 22,
+    virtualPpm: VIRTUAL_PPM,
+    pixelScale: 3,
     shakeTime: 0,
     shakeIntensity: 0,
   };
 
   private particles: Particle[] = [];
   private callout: FloatingCallout | null = null;
-  private netRippleRight = 0;
-  private netRippleLeft = 0;
+  private netRippleTop = 0;
+  private netRippleBottom = 0;
 
-  // Estatísticas da sessão de treino
+  // Estatísticas
   private drill: TrainingDrill = 'freeplay';
   private goals = 0;
   private shots = 0;
@@ -83,14 +86,14 @@ export class TrainingArenaEngine {
   private bestStreak = 0;
   private shotInFlight = false;
 
-  // Estado de input
+  // Input
   private keys = new Set<string>();
   private mouseScreen: Vec2 = { x: 0, y: 0 };
-  private aimWorld: Vec2 = { x: PITCH.width, y: PITCH.centerY };
+  private aimWorld: Vec2 = { x: PITCH.centerX, y: 0 };
   private leftMouseDown = false;
   private pendingReleaseShot = false;
   private pendingQuickPass = false;
-  private curveSetting = 0; // -1 (curva esquerda) a +1 (curva direita)
+  private curveSetting = 0;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -154,7 +157,10 @@ export class TrainingArenaEngine {
   }
 
   public adjustCurve(delta: number): void {
-    this.curveSetting = Math.max(-1, Math.min(1, Number((this.curveSetting + delta).toFixed(2))));
+    this.curveSetting = Math.max(
+      -1,
+      Math.min(1, Number((this.curveSetting + delta).toFixed(2))),
+    );
     this.emitHud();
   }
 
@@ -171,38 +177,38 @@ export class TrainingArenaEngine {
     this.wall = [];
 
     if (drill === 'freeplay') {
-      this.player = createPlayer(PITCH.width - 28, PITCH.centerY);
-      this.ball = createBall(PITCH.width - 26.8, PITCH.centerY);
-      this.player.facing = 0;
-      this.camera.x = this.player.x + 6;
-      this.camera.y = this.player.y;
+      this.player = createPlayer(PITCH.centerX, 29);
+      this.ball = createBall(PITCH.centerX, 27.6);
+      this.player.facing = -Math.PI / 2;
+      this.camera.x = PITCH.centerX;
+      this.camera.y = 21;
     } else if (drill === 'freekick') {
-      // Falta na entrada da meia-lua com barreira de 3 jogadores
-      const kickX = PITCH.width - 23.5;
-      const kickY = PITCH.centerY + 4.8;
-      this.player = createPlayer(kickX - 1.1, kickY + 0.4);
+      // Cobrança de falta vertical perto da meia-lua atacando o gol superior
+      const kickX = PITCH.centerX - 4.8;
+      const kickY = 23.5;
+      this.player = createPlayer(kickX - 0.5, kickY + 1.2);
       this.ball = createBall(kickX, kickY);
-      this.player.facing = Math.atan2(PITCH.centerY - kickY, PITCH.width - kickX);
-      this.camera.x = PITCH.width - 14;
-      this.camera.y = PITCH.centerY + 1.5;
+      this.player.facing = Math.atan2(0 - kickY, PITCH.centerX - kickX);
+      this.camera.x = PITCH.centerX - 1.5;
+      this.camera.y = 14;
 
-      // Barreira posicionada a 9.15m fechando o canto próximo
-      const wallX = kickX + 8.6;
-      const wallCenterY = kickY - 1.55;
+      // Barreira de 3 defensores a ~8.8m fechando o canto próximo
+      const wallY = kickY - 8.6;
+      const wallCenterX = kickX + 1.6;
       this.wall = [-0.95, 0, 0.95].map((offset) => ({
-        x: wallX,
-        y: wallCenterY + offset,
+        x: wallCenterX + offset,
+        y: wallY,
         radius: 0.46,
         height: 1.85,
         jumpOffset: 0,
       }));
     } else if (drill === 'penalty') {
-      const spotX = PITCH.width - PITCH.penaltySpotDistance;
-      this.player = createPlayer(spotX - 1.2, PITCH.centerY);
-      this.ball = createBall(spotX, PITCH.centerY);
-      this.player.facing = 0;
-      this.camera.x = PITCH.width - 8;
-      this.camera.y = PITCH.centerY;
+      const spotY = PITCH.penaltySpotDistance;
+      this.player = createPlayer(PITCH.centerX, spotY + 1.3);
+      this.ball = createBall(PITCH.centerX, spotY);
+      this.player.facing = -Math.PI / 2;
+      this.camera.x = PITCH.centerX;
+      this.camera.y = 8;
     }
   }
 
@@ -223,7 +229,6 @@ export class TrainingArenaEngine {
   private fixedUpdate(dt: number): void {
     this.elapsedTime += dt;
 
-    // Ajuste contínuo de curva via Q / E
     if (this.keys.has('KeyQ')) {
       this.curveSetting = Math.max(-1, this.curveSetting - 1.35 * dt);
     }
@@ -233,7 +238,6 @@ export class TrainingArenaEngine {
 
     this.updateAimWorld();
 
-    // Vetor de movimentação WASD / Setas
     const moveX =
       (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) -
       (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
@@ -269,7 +273,6 @@ export class TrainingArenaEngine {
       }
     }
 
-    // Física da bola (só avança livremente quando não está presa nos pés do jogador)
     if (!this.player.hasBall) {
       const events = stepBallPhysics(this.ball, dt);
       for (const evt of events) {
@@ -277,9 +280,9 @@ export class TrainingArenaEngine {
           this.sound.playBounce(evt.intensity);
         } else if (evt.type === 'post_hit') {
           this.sound.playPostHit(evt.intensity);
-          this.triggerShake(0.22, 6 * evt.intensity);
-          this.spawnSparks(evt.x, evt.y, '#f8fafc', 12);
-          this.showCallout('NA TRAVE!', 'Por um triz!', '#facc15', 1.25);
+          this.triggerShake(0.22, 2.5 * evt.intensity);
+          this.spawnSparks(evt.x, evt.y, '#f4f4e8', 12);
+          this.showCallout('NA TRAVE!', 'POR UM TRIZ!', '#f7c948', 1.25);
         } else if (evt.type === 'goal') {
           this.handleGoal(evt.side, evt.speed);
         }
@@ -287,11 +290,10 @@ export class TrainingArenaEngine {
 
       if (this.wall.length > 0 && resolveWallCollisions(this.wall, this.ball)) {
         this.sound.playSave(0.5);
-        this.showCallout('NA BARREIRA!', 'Tente usar curva (Q/E) ou mais força', '#f87171', 1.2);
+        this.showCallout('NA BARREIRA!', 'USE CURVA (Q/E) OU MAIS FORCA', '#ff6b6b', 1.2);
       }
     }
 
-    // IA do goleiro
     const gkResult = stepGoalkeeper(this.goalkeeper, this.ball, dt);
     if (gkResult.saved) {
       this.sound.playSave(gkResult.saveIntensity);
@@ -300,12 +302,12 @@ export class TrainingArenaEngine {
         this.streak = 0;
         this.shotInFlight = false;
       }
-      this.triggerShake(0.14, 4);
-      this.spawnSparks(this.ball.x, this.ball.y, '#38bdf8', 10);
-      this.showCallout('DEFENDEU!', 'Belo reflexo do goleiro', '#38bdf8', 1.2);
+      this.triggerShake(0.14, 1.8);
+      this.spawnSparks(this.ball.x, this.ball.y, '#2998e3', 10);
+      this.showCallout('DEFENDEU!', 'BELO REFLEXO DO GOLEIRO', '#5fcde4', 1.2);
     }
 
-    // Se a bola parou depois de um chute sem gol em cobrança de falta/pênalti, reinicia a marca
+    // Auto-reset em bola parada (falta / pênalti) se a bola perder força fora do gol
     const ballSpeed = Math.hypot(this.ball.vx, this.ball.vy);
     if (this.autoResetTimer > 0) {
       this.autoResetTimer -= dt;
@@ -316,16 +318,16 @@ export class TrainingArenaEngine {
       this.drill !== 'freeplay' &&
       this.shotInFlight &&
       this.ball.inGoal === null &&
-      (ballSpeed < 0.8 || this.ball.x > PITCH.width + 2.5 || this.ball.x < this.player.x - 12)
+      (ballSpeed < 0.8 || this.ball.y < -2.6 || this.ball.y > this.player.y + 12)
     ) {
       this.streak = 0;
       this.shotInFlight = false;
       this.autoResetTimer = 1.2;
     }
 
-    // Decaimento de efeitos visuais
-    this.netRippleRight = Math.max(0, this.netRippleRight - dt * 1.4);
-    this.netRippleLeft = Math.max(0, this.netRippleLeft - dt * 1.4);
+    this.netRippleTop = Math.max(0, this.netRippleTop - dt * 1.4);
+    this.netRippleBottom = Math.max(0, this.netRippleBottom - dt * 1.4);
+    this.celebrationTimer = Math.max(0, this.celebrationTimer - dt);
     if (this.camera.shakeTime > 0) {
       this.camera.shakeTime = Math.max(0, this.camera.shakeTime - dt);
     }
@@ -343,7 +345,7 @@ export class TrainingArenaEngine {
     }
   }
 
-  private handleGoal(side: 'left' | 'right', speed: number): void {
+  private handleGoal(side: 'top' | 'bottom', speed: number): void {
     this.sound.playGoal();
     this.goals += 1;
     this.streak += 1;
@@ -351,44 +353,46 @@ export class TrainingArenaEngine {
       this.bestStreak = this.streak;
     }
     this.shotInFlight = false;
+    this.celebrationTimer = 2.4;
 
-    if (side === 'right') {
-      this.netRippleRight = 1.0;
+    if (side === 'top') {
+      this.netRippleTop = 1.0;
     } else {
-      this.netRippleLeft = 1.0;
+      this.netRippleBottom = 1.0;
     }
 
     const kmh = Math.round(speed * 3.6);
     const hasCurve = Math.abs(this.ball.spin) > 0.25;
-    const title = hasCurve ? 'GOLAÇO DE CURVA!' : kmh > 95 ? 'BOMBAÇO! GOL!' : 'GOOOOL!';
-    this.showCallout(title, `${kmh} km/h • Sequência: ${this.streak}`, '#4ade80', 1.9);
-    this.triggerShake(0.3, 8);
+    const title = hasCurve ? 'GOLACO DE CURVA!' : kmh > 95 ? 'BOMBACO! GOL!' : 'GOOOOL!';
+    this.showCallout(title, `${kmh} KM/H • SEQUENCIA: ${this.streak}`, '#38b764', 1.9);
+    this.triggerShake(0.3, 3.2);
     this.spawnGoalConfetti(this.ball.x, this.ball.y);
-    this.autoResetTimer = 2.0;
+    this.autoResetTimer = 2.1;
     this.emitHud();
   }
 
   private updateCamera(dt: number): void {
-    // Câmera suave focada entre jogador e bola (com leve antecipação para o gol no modo de bola parada)
-    let targetX = this.player.x * 0.62 + this.ball.x * 0.38;
-    let targetY = this.player.y * 0.62 + this.ball.y * 0.38;
+    // Câmera vertical suave priorizando visão à frente (para o gol superior)
+    let targetX = this.player.x * 0.65 + this.ball.x * 0.35;
+    let targetY = this.player.y * 0.58 + this.ball.y * 0.42 - 4.5;
 
     if (this.drill !== 'freeplay') {
-      targetX = targetX * 0.65 + (PITCH.width - 7) * 0.35;
-      targetY = targetY * 0.75 + PITCH.centerY * 0.25;
+      targetX = targetX * 0.72 + PITCH.centerX * 0.28;
+      targetY = Math.min(targetY, this.drill === 'penalty' ? 7.5 : 13.5);
     }
 
-    const smooth = Math.min(1, 5.5 * dt);
+    const smooth = Math.min(1, 5.8 * dt);
     this.camera.x += (targetX - this.camera.x) * smooth;
     this.camera.y += (targetY - this.camera.y) * smooth;
 
-    // Mantém a câmera próxima dos limites do campo
-    const halfViewW = this.canvas.clientWidth / (2 * this.camera.pixelsPerMeter);
-    const halfViewH = this.canvas.clientHeight / (2 * this.camera.pixelsPerMeter);
-    const minX = -PITCH.margin + Math.min(halfViewW, PITCH.width * 0.45);
-    const maxX = PITCH.width + PITCH.margin - Math.min(halfViewW, PITCH.width * 0.45);
-    const minY = -PITCH.margin + Math.min(halfViewH, PITCH.height * 0.45);
-    const maxY = PITCH.height + PITCH.margin - Math.min(halfViewH, PITCH.height * 0.45);
+    const effPpm = this.camera.virtualPpm * this.camera.pixelScale;
+    const halfViewW = this.canvas.clientWidth / (2 * effPpm);
+    const halfViewH = this.canvas.clientHeight / (2 * effPpm);
+
+    const minX = -6 + Math.min(halfViewW, PITCH.width * 0.45);
+    const maxX = PITCH.width + 6 - Math.min(halfViewW, PITCH.width * 0.45);
+    const minY = -10 + Math.min(halfViewH, PITCH.height * 0.35);
+    const maxY = PITCH.height + 6 - Math.min(halfViewH, PITCH.height * 0.35);
 
     if (minX < maxX) {
       this.camera.x = Math.max(minX, Math.min(maxX, this.camera.x));
@@ -401,10 +405,10 @@ export class TrainingArenaEngine {
   private updateAimWorld(): void {
     const viewW = this.canvas.clientWidth;
     const viewH = this.canvas.clientHeight;
-    const ppm = this.camera.pixelsPerMeter;
+    const effPpm = this.camera.virtualPpm * this.camera.pixelScale;
     this.aimWorld = {
-      x: this.camera.x + (this.mouseScreen.x - viewW / 2) / ppm,
-      y: this.camera.y + (this.mouseScreen.y - viewH / 2) / ppm,
+      x: this.camera.x + (this.mouseScreen.x - viewW / 2) / effPpm,
+      y: this.camera.y + (this.mouseScreen.y - viewH / 2) / effPpm,
     };
   }
 
@@ -419,8 +423,9 @@ export class TrainingArenaEngine {
       camera: this.camera,
       aimWorld: this.aimWorld,
       curveSetting: this.curveSetting,
-      netRippleRight: this.netRippleRight,
-      netRippleLeft: this.netRippleLeft,
+      netRippleTop: this.netRippleTop,
+      netRippleBottom: this.netRippleBottom,
+      celebrationTimer: this.celebrationTimer,
       particles: this.particles,
       callout: this.callout,
       time: this.elapsedTime,
@@ -475,8 +480,8 @@ export class TrainingArenaEngine {
         y,
         vx: Math.cos(angle) * spd,
         vy: Math.sin(angle) * spd,
-        color: '#86efac',
-        size: 0.1 + Math.random() * 0.08,
+        color: '#a7f070',
+        size: 0.25,
         life: 0.35,
         maxLife: 0.35,
       });
@@ -493,7 +498,7 @@ export class TrainingArenaEngine {
         vx: Math.cos(angle) * spd,
         vy: Math.sin(angle) * spd,
         color,
-        size: 0.12 + Math.random() * 0.1,
+        size: 0.3,
         life: 0.45,
         maxLife: 0.45,
       });
@@ -501,8 +506,8 @@ export class TrainingArenaEngine {
   }
 
   private spawnGoalConfetti(x: number, y: number): void {
-    const colors = ['#4ade80', '#facc15', '#38bdf8', '#f8fafc'];
-    for (let i = 0; i < 36; i++) {
+    const colors = ['#38b764', '#f7c948', '#2998e3', '#f4f4e8', '#d93b3b'];
+    for (let i = 0; i < 40; i++) {
       const angle = Math.random() * Math.PI * 2;
       const spd = 3 + Math.random() * 11;
       this.particles.push({
@@ -511,7 +516,7 @@ export class TrainingArenaEngine {
         vx: Math.cos(angle) * spd,
         vy: Math.sin(angle) * spd,
         color: colors[i % colors.length],
-        size: 0.16 + Math.random() * 0.14,
+        size: 0.4,
         life: 0.9 + Math.random() * 0.5,
         maxLife: 1.4,
       });
@@ -530,15 +535,15 @@ export class TrainingArenaEngine {
   }
 
   private resizeCanvas(): void {
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
     const width = this.canvas.clientWidth;
     const height = this.canvas.clientHeight;
-    this.canvas.width = Math.max(1, Math.floor(width * dpr));
-    this.canvas.height = Math.max(1, Math.floor(height * dpr));
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // Canvas em resolução CSS 1:1 para manter o pixel buffer nítido sem borrão subpixel
+    this.canvas.width = Math.max(1, width);
+    this.canvas.height = Math.max(1, height);
+    this.ctx.imageSmoothingEnabled = false;
 
-    // Ajusta zoom dinamicamente para telas menores/maiores
-    this.camera.pixelsPerMeter = Math.max(13, Math.min(22, width / 54));
+    // Escala inteira pixel-perfect conforme tamanho da janela
+    this.camera.pixelScale = width >= 1500 ? 4 : width >= 960 ? 3 : 2;
   }
 
   private handleResize = (): void => {

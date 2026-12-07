@@ -25,6 +25,17 @@
 
 ---
 
+## Sprint 1.5 — Direção de Arte Pixel Art & Campo Vertical *(Concluída)*
+*Objetivo: estabelecer identidade visual autêntica (estilo NSS 5 / 16-bit) e migrar a partida para orientação vertical nativa antes da IA de 22 jogadores.*
+- [x] Criar Guia de Direção de Arte (`docs/ART_DIRECTION.md`)
+- [x] Migrar campo (`68m x 105m`), física de gol/traves e goleiro para orientação vertical (ataque para cima)
+- [x] Criar motor de sprites Pixel Art 3/4 inclinado com troca dinâmica de paleta e animações frame a frame
+- [x] Reescrever renderizador em buffer pixel-perfect (dia ensolarado, gramado texturizado, placas retrô e torcida pixelada animada)
+- [x] Reformular Menu Principal e HUD da Arena em estilo esportivo retrô pixelado (removendo visual genérico de web app)
+- [x] Atualizar testes unitários para eixo vertical e validar build
+
+---
+
 ## Sprint 2 — Vertical Slice da Partida em Tempo Real *(Próxima)*
 *Objetivo: jogar uma partida completa controlando apenas o seu atleta.*
 - [ ] IA de companheiros (posicionamento tático, condução, resposta ao pedido de passe)

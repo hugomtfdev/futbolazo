@@ -1,7 +1,7 @@
 {
   "name": "futbolazo",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.5",
   "description": "Jogo indie de carreira de jogador de futebol 2D em tempo real inspirado em New Star Soccer 5, ambientado no futebol brasileiro fictício.",
   "type": "module",
   "scripts": {

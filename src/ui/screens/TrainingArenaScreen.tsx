@@ -1,14 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft,
-  Flame,
-  RotateCcw,
-  Target,
-  Volume2,
-  VolumeX,
-  Zap,
-} from 'lucide-react';
-import {
   TrainingArenaEngine,
   type ArenaHudSnapshot,
   type TrainingDrill,
@@ -33,9 +24,9 @@ const INITIAL_HUD: ArenaHudSnapshot = {
 };
 
 const DRILL_LABELS: Array<{ id: TrainingDrill; keyNum: string; label: string }> = [
-  { id: 'freeplay', keyNum: '1', label: 'Livre' },
-  { id: 'freekick', keyNum: '2', label: 'Falta c/ Barreira' },
-  { id: 'penalty', keyNum: '3', label: 'Pênalti' },
+  { id: 'freeplay', keyNum: '1', label: 'LIVRE' },
+  { id: 'freekick', keyNum: '2', label: 'FALTA' },
+  { id: 'penalty', keyNum: '3', label: 'PENALTI' },
 ];
 
 export function TrainingArenaScreen({ onExit }: TrainingArenaScreenProps) {
@@ -59,43 +50,44 @@ export function TrainingArenaScreen({ onExit }: TrainingArenaScreenProps) {
     };
   }, []);
 
-  const staminaColor =
+  const staminaBlocks = 10;
+  const filledBlocks = Math.ceil((hud.stamina / 100) * staminaBlocks);
+  const staminaBlockColor =
     hud.stamina > 55
-      ? 'bg-emerald-400'
+      ? 'bg-[#38b764]'
       : hud.stamina > 25
-        ? 'bg-amber-400'
-        : 'bg-rose-500';
+        ? 'bg-[#f7c948]'
+        : 'bg-[#d93b3b]';
 
   const curvePercent = Math.round(hud.curveSetting * 100);
   const curveLabel =
     Math.abs(curvePercent) < 5
-      ? 'Reta (0%)'
+      ? 'RETA'
       : curvePercent > 0
-        ? `Direita +${curvePercent}%`
-        : `Esquerda ${curvePercent}%`;
+        ? `DIR +${curvePercent}%`
+        : `ESQ ${curvePercent}%`;
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-slate-950 select-none">
-      {/* Canvas 2D 60 FPS */}
+    <div className="relative h-screen w-screen overflow-hidden bg-[#5a6988] select-none">
+      {/* Canvas Pixel-Perfect 60 FPS */}
       <canvas
         ref={canvasRef}
-        className="block h-full w-full cursor-crosshair"
+        className="pixel-canvas block h-full w-full cursor-crosshair"
       />
 
-      {/* Barra Superior */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-start justify-between gap-3 p-4">
-        {/* Esquerda: Voltar + Modos de Treino */}
+      {/* Barra Superior — Transmissão Esportiva Retrô */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-start justify-between gap-2 p-3">
+        {/* Esquerda: Menu + Modos */}
         <div className="pointer-events-auto flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={onExit}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-950/80 px-3 py-2 text-xs font-semibold text-slate-200 backdrop-blur transition hover:border-emerald-400/50 hover:text-white"
+            className="pixel-btn bg-[#f5f0dc] px-3 py-1.5 text-[11px] font-bold text-[#181425]"
           >
-            <ArrowLeft className="h-4 w-4" />
-            Menu
+            ◀ MENU
           </button>
 
-          <div className="flex items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-950/80 p-1 backdrop-blur">
+          <div className="pixel-panel-sm flex bg-[#1b2e4b] p-1">
             {DRILL_LABELS.map((item) => {
               const active = hud.drill === item.id;
               return (
@@ -103,135 +95,120 @@ export function TrainingArenaScreen({ onExit }: TrainingArenaScreenProps) {
                   key={item.id}
                   type="button"
                   onClick={() => engineRef.current?.setDrill(item.id)}
-                  className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
+                  className={`cursor-pointer px-2.5 py-1 text-[11px] font-bold ${
                     active
-                      ? 'bg-emerald-500 text-slate-950 shadow'
-                      : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                      ? 'bg-[#f7c948] text-[#181425]'
+                      : 'text-[#f4f4e8] hover:bg-[#2a4369]'
                   }`}
                 >
-                  <span className="mr-1 opacity-65">[{item.keyNum}]</span>
-                  {item.label}
+                  [{item.keyNum}] {item.label}
                 </button>
               );
             })}
           </div>
         </div>
 
-        {/* Centro: Placar de Treino */}
-        <div className="pointer-events-auto flex items-center gap-4 rounded-2xl border border-emerald-500/30 bg-slate-950/85 px-5 py-2.5 shadow-xl backdrop-blur">
+        {/* Centro: Placar Clássico de TV Esportiva */}
+        <div className="pointer-events-auto pixel-panel flex items-center gap-3 bg-[#1b2e4b] px-4 py-2 text-[#f4f4e8]">
           <div className="text-center">
-            <p className="text-[10px] font-bold tracking-wider text-emerald-400 uppercase">
-              Gols
+            <p className="text-[9px] text-[#a7f070]">GOLS</p>
+            <p className="font-pixel mt-0.5 text-base text-[#f7c948] tabular-nums">
+              {hud.goals}
             </p>
-            <p className="text-xl font-black text-white tabular-nums">{hud.goals}</p>
           </div>
-          <div className="h-7 w-px bg-slate-800" />
+          <div className="h-7 w-[2px] bg-[#181425]" />
           <div className="text-center">
-            <p className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">
-              Chutes
+            <p className="text-[9px] text-[#c0cbdc]">CHUTES</p>
+            <p className="font-pixel mt-0.5 text-sm text-[#f4f4e8] tabular-nums">
+              {hud.shots}
             </p>
-            <p className="text-xl font-black text-slate-200 tabular-nums">{hud.shots}</p>
           </div>
-          <div className="h-7 w-px bg-slate-800" />
+          <div className="h-7 w-[2px] bg-[#181425]" />
           <div className="text-center">
-            <p className="text-[10px] font-bold tracking-wider text-sky-400 uppercase">
-              Defesas
+            <p className="text-[9px] text-[#5fcde4]">DEFESAS</p>
+            <p className="font-pixel mt-0.5 text-sm text-[#5fcde4] tabular-nums">
+              {hud.saves}
             </p>
-            <p className="text-xl font-black text-sky-300 tabular-nums">{hud.saves}</p>
           </div>
-          <div className="h-7 w-px bg-slate-800" />
-          <div className="flex items-center gap-1.5">
-            <Flame
-              className={`h-4 w-4 ${
-                hud.streak > 0 ? 'text-amber-400' : 'text-slate-600'
-              }`}
-            />
-            <div>
-              <p className="text-[10px] font-bold tracking-wider text-amber-300 uppercase">
-                Seq. (Rec. {hud.bestStreak})
-              </p>
-              <p className="text-sm font-black text-white tabular-nums">
-                {hud.streak}
-              </p>
-            </div>
+          <div className="h-7 w-[2px] bg-[#181425]" />
+          <div className="text-center">
+            <p className="text-[9px] text-[#f7c948]">SEQ (REC {hud.bestStreak})</p>
+            <p className="font-pixel mt-0.5 text-sm text-[#f4f4e8] tabular-nums">
+              {hud.streak}
+            </p>
           </div>
-          <div className="hidden h-7 w-px bg-slate-800 sm:block" />
+          <div className="hidden h-7 w-[2px] bg-[#181425] sm:block" />
           <div className="hidden text-right sm:block">
-            <p className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">
-              Velocidade
-            </p>
-            <p className="text-sm font-bold text-emerald-300 tabular-nums">
-              {hud.ballSpeedKmh} km/h
+            <p className="text-[9px] text-[#c0cbdc]">BOLA</p>
+            <p className="text-xs font-bold text-[#a7f070] tabular-nums">
+              {hud.ballSpeedKmh} KM/H
             </p>
           </div>
         </div>
 
-        {/* Direita: Reset e Áudio */}
+        {/* Direita: Reset e Som */}
         <div className="pointer-events-auto flex items-center gap-2">
           <button
             type="button"
             onClick={() => engineRef.current?.resetCurrentDrill()}
-            title="Resetar jogada (R)"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-950/80 px-3 py-2 text-xs font-semibold text-slate-200 backdrop-blur transition hover:border-amber-400/50 hover:text-white"
+            className="pixel-btn bg-[#f7c948] px-3 py-1.5 text-[11px] font-bold text-[#181425]"
           >
-            <RotateCcw className="h-4 w-4" />
-            Reset [R]
+            [R] RESET
           </button>
           <button
             type="button"
             onClick={() => engineRef.current?.toggleMute()}
-            title={hud.muted ? 'Ativar som' : 'Silenciar som'}
-            className="rounded-xl border border-slate-700/80 bg-slate-950/80 p-2 text-slate-200 backdrop-blur transition hover:border-emerald-400/50 hover:text-white"
+            className={`pixel-btn px-3 py-1.5 text-[11px] font-bold ${
+              hud.muted
+                ? 'bg-[#d93b3b] text-[#f4f4e8]'
+                : 'bg-[#38b764] text-[#181425]'
+            }`}
           >
-            {hud.muted ? (
-              <VolumeX className="h-4 w-4 text-rose-400" />
-            ) : (
-              <Volume2 className="h-4 w-4 text-emerald-400" />
-            )}
+            {hud.muted ? 'SOM: OFF' : 'SOM: ON'}
           </button>
         </div>
       </div>
 
       {/* HUD Inferior */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-4 p-4">
-        {/* Inferior Esquerdo: Stamina + Controle Visual de Efeito/Curva */}
-        <div className="pointer-events-auto flex items-center gap-4 rounded-2xl border border-slate-700/80 bg-slate-950/85 p-3.5 shadow-xl backdrop-blur">
-          {/* Medidor visual da bola (ponto de impacto de curva) */}
-          <div className="flex items-center gap-3">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-3 p-3">
+        {/* Inferior Esquerdo: Medidor de Efeito NSS + Stamina em Blocos */}
+        <div className="pointer-events-auto pixel-panel flex items-center gap-4 bg-[#f5f0dc] p-2.5 text-[#181425]">
+          {/* Bola Pixelada de Efeito (Ponto de Impacto) */}
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
               onClick={() => engineRef.current?.resetCurve()}
               title="Clique ou pressione C para zerar a curva"
-              className="relative flex h-12 w-12 items-center justify-center rounded-full border-2 border-slate-300 bg-slate-100 shadow-inner"
+              className="relative flex h-11 w-11 cursor-pointer items-center justify-center border-[3px] border-[#181425] bg-[#f4f4e8]"
             >
-              <div className="h-5 w-5 rounded-full border border-slate-400/70" />
+              {/* Gomos estilizados pixelados */}
+              <span className="h-4 w-4 border-2 border-[#181425]/40 bg-[#c0cbdc]/50" />
               {/* Ponto vermelho de impacto */}
               <span
-                className="absolute h-3 w-3 rounded-full bg-rose-500 ring-2 ring-white transition-transform duration-75"
+                className="absolute h-3 w-3 border-2 border-[#181425] bg-[#d93b3b]"
                 style={{
-                  transform: `translate(${-hud.curveSetting * 14}px, 0px)`,
+                  transform: `translate(${Math.round(-hud.curveSetting * 12)}px, 0px)`,
                 }}
               />
             </button>
+
             <div className="w-32">
-              <div className="flex items-center justify-between text-[10px] font-bold tracking-wider text-amber-300 uppercase">
-                <span className="inline-flex items-center gap-1">
-                  <Target className="h-3 w-3" /> Efeito
-                </span>
-                <span>{curveLabel}</span>
+              <div className="flex items-center justify-between text-[10px] font-bold">
+                <span>EFEITO</span>
+                <span className="text-[#1b2e4b]">{curveLabel}</span>
               </div>
-              <div className="mt-1.5 flex items-center gap-1">
+              <div className="mt-1 flex items-center gap-1">
                 <button
                   type="button"
                   onClick={() => engineRef.current?.adjustCurve(-0.2)}
-                  className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-slate-200 hover:bg-slate-700"
+                  className="cursor-pointer border-2 border-[#181425] bg-[#1b2e4b] px-1.5 py-0.5 text-[10px] font-bold text-[#f4f4e8]"
                 >
                   Q
                 </button>
-                <div className="relative h-2 flex-1 overflow-hidden rounded-full bg-slate-800">
-                  <div className="absolute top-0 bottom-0 left-1/2 w-px bg-slate-500" />
+                <div className="relative h-3 flex-1 border-2 border-[#181425] bg-[#2c354d]">
+                  <div className="absolute top-0 bottom-0 left-1/2 w-[2px] -translate-x-1/2 bg-[#f4f4e8]/60" />
                   <div
-                    className="absolute top-0 bottom-0 rounded-full bg-amber-400 transition-all duration-75"
+                    className="absolute top-0 bottom-0 bg-[#f7c948]"
                     style={
                       hud.curveSetting >= 0
                         ? { left: '50%', width: `${hud.curveSetting * 50}%` }
@@ -245,7 +222,7 @@ export function TrainingArenaScreen({ onExit }: TrainingArenaScreenProps) {
                 <button
                   type="button"
                   onClick={() => engineRef.current?.adjustCurve(0.2)}
-                  className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-slate-200 hover:bg-slate-700"
+                  className="cursor-pointer border-2 border-[#181425] bg-[#1b2e4b] px-1.5 py-0.5 text-[10px] font-bold text-[#f4f4e8]"
                 >
                   E
                 </button>
@@ -253,33 +230,35 @@ export function TrainingArenaScreen({ onExit }: TrainingArenaScreenProps) {
             </div>
           </div>
 
-          <div className="h-10 w-px bg-slate-800" />
+          <div className="h-10 w-[2px] bg-[#181425]/30" />
 
-          {/* Barra de Stamina */}
+          {/* Barra de Stamina em Blocos Retrô */}
           <div className="w-36">
-            <div className="flex items-center justify-between text-[10px] font-bold tracking-wider text-slate-300 uppercase">
-              <span className="inline-flex items-center gap-1">
-                <Zap className="h-3 w-3 text-emerald-400" /> Stamina
-              </span>
+            <div className="flex items-center justify-between text-[10px] font-bold">
+              <span>FOLEGO</span>
               <span className="tabular-nums">{hud.stamina}%</span>
             </div>
-            <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
-              <div
-                className={`h-full rounded-full transition-all duration-75 ${staminaColor}`}
-                style={{ width: `${hud.stamina}%` }}
-              />
+            <div className="mt-1 flex gap-0.5 border-2 border-[#181425] bg-[#181425] p-0.5">
+              {Array.from({ length: staminaBlocks }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className={`h-3 flex-1 ${
+                    idx < filledBlocks ? staminaBlockColor : 'bg-[#2c354d]'
+                  }`}
+                />
+              ))}
             </div>
           </div>
         </div>
 
-        {/* Inferior Direito: Guia rápido de controles */}
-        <div className="hidden rounded-2xl border border-slate-700/70 bg-slate-950/75 px-4 py-2.5 text-[11px] text-slate-300 backdrop-blur md:block">
-          <span className="font-bold text-white">WASD</span> Mover ·{' '}
-          <span className="font-bold text-white">Shift</span> Correr ·{' '}
-          <span className="font-bold text-amber-300">Clique Esq.</span> Segurar Chute ·{' '}
-          <span className="font-bold text-emerald-300">Clique Dir.</span> Passe ·{' '}
-          <span className="font-bold text-sky-300">Q / E / Scroll</span> Curva ·{' '}
-          <span className="font-bold text-white">C</span> Zerar Curva
+        {/* Inferior Direito: Controles Retrô */}
+        <div className="pixel-panel-sm hidden bg-[#1b2e4b] px-3 py-2 text-[10px] text-[#f4f4e8] md:block">
+          <span className="text-[#f7c948]">WASD</span> MOVER ·{' '}
+          <span className="text-[#f7c948]">SHIFT</span> CORRER ·{' '}
+          <span className="text-[#a7f070]">ESQ</span> CHUTE ·{' '}
+          <span className="text-[#5fcde4]">DIR</span> PASSE ·{' '}
+          <span className="text-[#f7c948]">Q/E/SCROLL</span> CURVA ·{' '}
+          <span className="text-[#f4f4e8]">C</span> ZERAR
         </div>
       </div>
     </div>
