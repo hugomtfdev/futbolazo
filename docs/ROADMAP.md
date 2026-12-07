@@ -36,6 +36,29 @@
 
 ---
 
+## Sprint 1.6 — Refinamento Visual Autêntico (Padrão NSS 5 PC) *(Concluída)*
+*Objetivo: alinhar 100% da estética em campo e dos menus às referências reais do New Star Soccer 5 PC antes de entrarmos na Sprint 2 (partida 11v11).*
+- [x] **Etapa 1 — Análise de Referências:** Desconstrução dos 14 prints reais do NSS 5 PC e atualização de `docs/ART_DIRECTION.md` (v2.0)
+- [x] **Etapa 2 — Motor de Sprites & Animações 8 Direções (`characterSprites.ts` + `animator.ts`):**
+  - Substituir sprites blocão 14x18 por sprites nítidos HD proporcionais ao campo amplo
+  - Implementar **8 direções reais** (N, NE, L, SE, S, SO, O, NO) com sombra diagonal suave
+  - Adicionar máquina de estados de animação: `idle`, `run` (6 frames fluidos), `kick`, `gk_ready` e `gk_dive`
+  - Manter troca dinâmica de uniforme (camisa, calção, meião, pele, cabelo) para os clubes brasileiros
+- [x] **Etapa 3 — Gramado Xadrez, Estádio Detalhado & Câmera Ampla (`arenaRenderer.ts` + `trainingArenaEngine.ts`):**
+  - Migrar do buffer 8-bit `3x/4x` para renderização **HD nítida 1:1** com câmera ampla mostrando largura total do campo
+  - Implementar gramado **xadrez verde-limão vivo** com manchas sutis de desgaste/terra, linhas finas brancas e marca d'água `FUTBOLAZO` atrás do gol
+  - Adicionar bancos de reservas + área técnica tracejada na lateral esquerda, fotógrafos/gandulas atrás do gol, placas publicitárias e arquibancadas densas com corredores claros
+  - Gol com **sombra diagonal realista** no gramado e rede fina branca retangular
+  - HUD diegético em campo: **seta verde direcional** sob o atleta, **barra fina acima da cabeça**, **halo/estrela sob a bola** e **minimapa/radar** na lateral esquerda central
+- [x] **Etapa 4 — UI Clássica de PC (Moldura de Estádio + Glossy Sports UI):**
+  - Criar componente `StadiumFrame` (moldura aérea do estádio envolvendo os menus)
+  - Substituir fonte `Press Start 2P` por tipografia esportiva condensada limpa (`Barlow Condensed` / `Inter`)
+  - Criar fundo clássico de menu (céu azul hexagonal + nuvens + grama + bola) com painéis metálicos prata/grafite, barras verde-limão e estrelas douradas
+  - Novo HUD da partida (placar TV compacto no canto superior esquerdo + controles discretos + overlay translúcido de resumo)
+- [x] **Etapa 5 — Validação & Devlog:** Atualizar `docs/DEVLOG.md`, rodar testes Vitest, validar `tsc -b && vite build` e registrar commit da Sprint 1.6
+
+---
+
 ## Sprint 2 — Vertical Slice da Partida em Tempo Real *(Próxima)*
 *Objetivo: jogar uma partida completa controlando apenas o seu atleta.*
 - [ ] IA de companheiros (posicionamento tático, condução, resposta ao pedido de passe)

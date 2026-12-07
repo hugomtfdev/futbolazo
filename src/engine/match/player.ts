@@ -23,6 +23,7 @@ export interface PlayerState {
   stamina: number; // 0..100
   hasBall: boolean;
   kickCooldown: number;
+  kickAnimTimer: number;
   chargeTime: number; // segundos segurando o chute (0..MAX_CHARGE_TIME)
   isCharging: boolean;
   stridePhase: number;
@@ -58,6 +59,7 @@ export function createPlayer(x = PITCH.centerX, y = PITCH.centerY): PlayerState 
     stamina: 100,
     hasBall: false,
     kickCooldown: 0,
+    kickAnimTimer: 0,
     chargeTime: 0,
     isCharging: false,
     stridePhase: 0,
@@ -141,6 +143,9 @@ export function stepPlayer(
 
   if (player.kickCooldown > 0) {
     player.kickCooldown = Math.max(0, player.kickCooldown - dt);
+  }
+  if (player.kickAnimTimer > 0) {
+    player.kickAnimTimer = Math.max(0, player.kickAnimTimer - dt);
   }
 
   // 1. Movimentação suave + Sprint / Stamina
@@ -255,6 +260,7 @@ export function stepPlayer(
       kickBall(ball, params);
       player.hasBall = false;
       player.kickCooldown = 0.24;
+      player.kickAnimTimer = 0.28;
       kicked = true;
       kickKind = 'shot';
       kickPower = Math.max(0.15, chargeRatio);
@@ -271,6 +277,7 @@ export function stepPlayer(
     kickBall(ball, params);
     player.hasBall = false;
     player.kickCooldown = 0.22;
+    player.kickAnimTimer = 0.22;
     player.isCharging = false;
     player.chargeTime = 0;
     kicked = true;

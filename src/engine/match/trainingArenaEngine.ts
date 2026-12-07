@@ -19,7 +19,6 @@ import {
 } from '@/engine/ai/goalkeeper';
 import {
   renderArena,
-  VIRTUAL_PPM,
   type CameraState,
   type FloatingCallout,
   type Particle,
@@ -66,8 +65,7 @@ export class TrainingArenaEngine {
   private camera: CameraState = {
     x: PITCH.centerX,
     y: 22,
-    virtualPpm: VIRTUAL_PPM,
-    pixelScale: 3,
+    pixelsPerMeter: 15,
     shakeTime: 0,
     shakeIntensity: 0,
   };
@@ -177,22 +175,20 @@ export class TrainingArenaEngine {
     this.wall = [];
 
     if (drill === 'freeplay') {
-      this.player = createPlayer(PITCH.centerX, 29);
-      this.ball = createBall(PITCH.centerX, 27.6);
+      this.player = createPlayer(PITCH.centerX, 30);
+      this.ball = createBall(PITCH.centerX, 28.6);
       this.player.facing = -Math.PI / 2;
       this.camera.x = PITCH.centerX;
-      this.camera.y = 21;
+      this.camera.y = 22;
     } else if (drill === 'freekick') {
-      // Cobrança de falta vertical perto da meia-lua atacando o gol superior
       const kickX = PITCH.centerX - 4.8;
       const kickY = 23.5;
       this.player = createPlayer(kickX - 0.5, kickY + 1.2);
       this.ball = createBall(kickX, kickY);
       this.player.facing = Math.atan2(0 - kickY, PITCH.centerX - kickX);
-      this.camera.x = PITCH.centerX - 1.5;
+      this.camera.x = PITCH.centerX;
       this.camera.y = 14;
 
-      // Barreira de 3 defensores a ~8.8m fechando o canto próximo
       const wallY = kickY - 8.6;
       const wallCenterX = kickX + 1.6;
       this.wall = [-0.95, 0, 0.95].map((offset) => ({
@@ -208,7 +204,7 @@ export class TrainingArenaEngine {
       this.ball = createBall(PITCH.centerX, spotY);
       this.player.facing = -Math.PI / 2;
       this.camera.x = PITCH.centerX;
-      this.camera.y = 8;
+      this.camera.y = 10;
     }
   }
 
@@ -280,9 +276,9 @@ export class TrainingArenaEngine {
           this.sound.playBounce(evt.intensity);
         } else if (evt.type === 'post_hit') {
           this.sound.playPostHit(evt.intensity);
-          this.triggerShake(0.22, 2.5 * evt.intensity);
-          this.spawnSparks(evt.x, evt.y, '#f4f4e8', 12);
-          this.showCallout('NA TRAVE!', 'POR UM TRIZ!', '#f7c948', 1.25);
+          this.triggerShake(0.22, 5 * evt.intensity);
+          this.spawnSparks(evt.x, evt.y, '#f8fafc', 12);
+          this.showCallout('NA TRAVE!', 'Por um triz!', '#facc15', 1.25);
         } else if (evt.type === 'goal') {
           this.handleGoal(evt.side, evt.speed);
         }
@@ -290,7 +286,7 @@ export class TrainingArenaEngine {
 
       if (this.wall.length > 0 && resolveWallCollisions(this.wall, this.ball)) {
         this.sound.playSave(0.5);
-        this.showCallout('NA BARREIRA!', 'USE CURVA (Q/E) OU MAIS FORCA', '#ff6b6b', 1.2);
+        this.showCallout('NA BARREIRA!', 'Use curva (Q/E) ou mais força', '#ef4444', 1.2);
       }
     }
 
@@ -302,12 +298,11 @@ export class TrainingArenaEngine {
         this.streak = 0;
         this.shotInFlight = false;
       }
-      this.triggerShake(0.14, 1.8);
-      this.spawnSparks(this.ball.x, this.ball.y, '#2998e3', 10);
-      this.showCallout('DEFENDEU!', 'BELO REFLEXO DO GOLEIRO', '#5fcde4', 1.2);
+      this.triggerShake(0.14, 3.5);
+      this.spawnSparks(this.ball.x, this.ball.y, '#38bdf8', 10);
+      this.showCallout('DEFENDEU!', 'Belo reflexo do goleiro', '#38bdf8', 1.2);
     }
 
-    // Auto-reset em bola parada (falta / pênalti) se a bola perder força fora do gol
     const ballSpeed = Math.hypot(this.ball.vx, this.ball.vy);
     if (this.autoResetTimer > 0) {
       this.autoResetTimer -= dt;
@@ -363,40 +358,43 @@ export class TrainingArenaEngine {
 
     const kmh = Math.round(speed * 3.6);
     const hasCurve = Math.abs(this.ball.spin) > 0.25;
-    const title = hasCurve ? 'GOLACO DE CURVA!' : kmh > 95 ? 'BOMBACO! GOL!' : 'GOOOOL!';
-    this.showCallout(title, `${kmh} KM/H • SEQUENCIA: ${this.streak}`, '#38b764', 1.9);
-    this.triggerShake(0.3, 3.2);
+    const title = hasCurve ? 'GOLAÇO DE CURVA!' : kmh > 95 ? 'BOMBAÇO! GOL!' : 'GOOOOL!';
+    this.showCallout(title, `${kmh} km/h • Sequência: ${this.streak}`, '#26e31c', 1.9);
+    this.triggerShake(0.3, 6.5);
     this.spawnGoalConfetti(this.ball.x, this.ball.y);
     this.autoResetTimer = 2.1;
     this.emitHud();
   }
 
   private updateCamera(dt: number): void {
-    // Câmera vertical suave priorizando visão à frente (para o gol superior)
-    let targetX = this.player.x * 0.65 + this.ball.x * 0.35;
-    let targetY = this.player.y * 0.58 + this.ball.y * 0.42 - 4.5;
+    // Câmera ampla estilo NSS 5 PC: acompanha suavemente mantendo leitura tática da largura do campo
+    let targetX = this.player.x * 0.55 + this.ball.x * 0.25 + PITCH.centerX * 0.2;
+    let targetY = this.player.y * 0.56 + this.ball.y * 0.44 - 5.5;
 
     if (this.drill !== 'freeplay') {
-      targetX = targetX * 0.72 + PITCH.centerX * 0.28;
-      targetY = Math.min(targetY, this.drill === 'penalty' ? 7.5 : 13.5);
+      targetX = PITCH.centerX;
+      targetY = this.drill === 'penalty' ? 10 : 14;
     }
 
-    const smooth = Math.min(1, 5.8 * dt);
+    const smooth = Math.min(1, 5.2 * dt);
     this.camera.x += (targetX - this.camera.x) * smooth;
     this.camera.y += (targetY - this.camera.y) * smooth;
 
-    const effPpm = this.camera.virtualPpm * this.camera.pixelScale;
-    const halfViewW = this.canvas.clientWidth / (2 * effPpm);
-    const halfViewH = this.canvas.clientHeight / (2 * effPpm);
+    const ppm = this.camera.pixelsPerMeter;
+    const halfViewW = this.canvas.clientWidth / (2 * ppm);
+    const halfViewH = this.canvas.clientHeight / (2 * ppm);
 
-    const minX = -6 + Math.min(halfViewW, PITCH.width * 0.45);
-    const maxX = PITCH.width + 6 - Math.min(halfViewW, PITCH.width * 0.45);
-    const minY = -10 + Math.min(halfViewH, PITCH.height * 0.35);
-    const maxY = PITCH.height + 6 - Math.min(halfViewH, PITCH.height * 0.35);
+    const minX = -12 + halfViewW;
+    const maxX = PITCH.width + 12 - halfViewW;
+    const minY = -13 + halfViewH;
+    const maxY = PITCH.height + 10 - halfViewH;
 
     if (minX < maxX) {
       this.camera.x = Math.max(minX, Math.min(maxX, this.camera.x));
+    } else {
+      this.camera.x = PITCH.centerX;
     }
+
     if (minY < maxY) {
       this.camera.y = Math.max(minY, Math.min(maxY, this.camera.y));
     }
@@ -405,10 +403,10 @@ export class TrainingArenaEngine {
   private updateAimWorld(): void {
     const viewW = this.canvas.clientWidth;
     const viewH = this.canvas.clientHeight;
-    const effPpm = this.camera.virtualPpm * this.camera.pixelScale;
+    const ppm = this.camera.pixelsPerMeter;
     this.aimWorld = {
-      x: this.camera.x + (this.mouseScreen.x - viewW / 2) / effPpm,
-      y: this.camera.y + (this.mouseScreen.y - viewH / 2) / effPpm,
+      x: this.camera.x + (this.mouseScreen.x - viewW / 2) / ppm,
+      y: this.camera.y + (this.mouseScreen.y - viewH / 2) / ppm,
     };
   }
 
@@ -480,10 +478,10 @@ export class TrainingArenaEngine {
         y,
         vx: Math.cos(angle) * spd,
         vy: Math.sin(angle) * spd,
-        color: '#a7f070',
+        color: '#a3e635',
         size: 0.25,
-        life: 0.35,
-        maxLife: 0.35,
+        life: 0.32,
+        maxLife: 0.32,
       });
     }
   }
@@ -499,15 +497,15 @@ export class TrainingArenaEngine {
         vy: Math.sin(angle) * spd,
         color,
         size: 0.3,
-        life: 0.45,
-        maxLife: 0.45,
+        life: 0.42,
+        maxLife: 0.42,
       });
     }
   }
 
   private spawnGoalConfetti(x: number, y: number): void {
-    const colors = ['#38b764', '#f7c948', '#2998e3', '#f4f4e8', '#d93b3b'];
-    for (let i = 0; i < 40; i++) {
+    const colors = ['#26e31c', '#facc15', '#38bdf8', '#ffffff', '#ef4444'];
+    for (let i = 0; i < 38; i++) {
       const angle = Math.random() * Math.PI * 2;
       const spd = 3 + Math.random() * 11;
       this.particles.push({
@@ -516,9 +514,9 @@ export class TrainingArenaEngine {
         vx: Math.cos(angle) * spd,
         vy: Math.sin(angle) * spd,
         color: colors[i % colors.length],
-        size: 0.4,
-        life: 0.9 + Math.random() * 0.5,
-        maxLife: 1.4,
+        size: 0.36,
+        life: 0.85 + Math.random() * 0.5,
+        maxLife: 1.35,
       });
     }
   }
@@ -535,15 +533,15 @@ export class TrainingArenaEngine {
   }
 
   private resizeCanvas(): void {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
     const width = this.canvas.clientWidth;
     const height = this.canvas.clientHeight;
-    // Canvas em resolução CSS 1:1 para manter o pixel buffer nítido sem borrão subpixel
-    this.canvas.width = Math.max(1, width);
-    this.canvas.height = Math.max(1, height);
-    this.ctx.imageSmoothingEnabled = false;
+    this.canvas.width = Math.max(1, Math.floor(width * dpr));
+    this.canvas.height = Math.max(1, Math.floor(height * dpr));
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Escala inteira pixel-perfect conforme tamanho da janela
-    this.camera.pixelScale = width >= 1500 ? 4 : width >= 960 ? 3 : 2;
+    // Enquadramento amplo estilo NSS 5 PC: cobre ~84m de largura (campo 68m + bordas/arquibancadas)
+    this.camera.pixelsPerMeter = Math.max(11.5, Math.min(20, width / 84));
   }
 
   private handleResize = (): void => {

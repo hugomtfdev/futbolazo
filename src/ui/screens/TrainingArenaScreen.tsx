@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { RotateCcw, Trophy, Volume2, VolumeX } from 'lucide-react';
 import {
   TrainingArenaEngine,
   type ArenaHudSnapshot,
@@ -24,9 +25,9 @@ const INITIAL_HUD: ArenaHudSnapshot = {
 };
 
 const DRILL_LABELS: Array<{ id: TrainingDrill; keyNum: string; label: string }> = [
-  { id: 'freeplay', keyNum: '1', label: 'LIVRE' },
-  { id: 'freekick', keyNum: '2', label: 'FALTA' },
-  { id: 'penalty', keyNum: '3', label: 'PENALTI' },
+  { id: 'freeplay', keyNum: '1', label: 'Livre' },
+  { id: 'freekick', keyNum: '2', label: 'Falta' },
+  { id: 'penalty', keyNum: '3', label: 'Pênalti' },
 ];
 
 export function TrainingArenaScreen({ onExit }: TrainingArenaScreenProps) {
@@ -50,44 +51,68 @@ export function TrainingArenaScreen({ onExit }: TrainingArenaScreenProps) {
     };
   }, []);
 
-  const staminaBlocks = 10;
-  const filledBlocks = Math.ceil((hud.stamina / 100) * staminaBlocks);
-  const staminaBlockColor =
-    hud.stamina > 55
-      ? 'bg-[#38b764]'
-      : hud.stamina > 25
-        ? 'bg-[#f7c948]'
-        : 'bg-[#d93b3b]';
-
   const curvePercent = Math.round(hud.curveSetting * 100);
   const curveLabel =
     Math.abs(curvePercent) < 5
-      ? 'RETA'
+      ? 'Reta'
       : curvePercent > 0
-        ? `DIR +${curvePercent}%`
-        : `ESQ ${curvePercent}%`;
+        ? `Dir +${curvePercent}%`
+        : `Esq ${curvePercent}%`;
+
+  const currentDrillName =
+    DRILL_LABELS.find((d) => d.id === hud.drill)?.label ?? 'Treino';
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#5a6988] select-none">
-      {/* Canvas Pixel-Perfect 60 FPS */}
+    <div className="relative h-screen w-screen overflow-hidden bg-[#dcdad2] select-none">
+      {/* Canvas HD 1:1 60 FPS */}
       <canvas
         ref={canvasRef}
-        className="pixel-canvas block h-full w-full cursor-crosshair"
+        className="block h-full w-full cursor-crosshair"
       />
 
-      {/* Barra Superior — Transmissão Esportiva Retrô */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-start justify-between gap-2 p-3">
-        {/* Esquerda: Menu + Modos */}
-        <div className="pointer-events-auto flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={onExit}
-            className="pixel-btn bg-[#f5f0dc] px-3 py-1.5 text-[11px] font-bold text-[#181425]"
-          >
-            ◀ MENU
-          </button>
+      {/* Topo: Placar TV Compacto à Esquerda (estilo prints 3-5) + Controles à Direita */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-start justify-between gap-2 p-2.5">
+        {/* Placar estilo TV NSS 5 no canto superior esquerdo */}
+        <div className="pointer-events-auto flex items-stretch gap-1.5">
+          <div className="flex overflow-hidden rounded border border-black/50 bg-[#1a1f24]/90 text-white shadow-lg">
+            <div className="flex flex-col text-xs font-extrabold tracking-wide">
+              <div className="flex items-center">
+                <span className="w-7 bg-[#2a3138] py-0.5 text-center text-white tabular-nums">
+                  {hud.goals}
+                </span>
+                <span className="w-24 bg-[#b91c1c] px-2 py-0.5 uppercase">
+                  FUTBOLAZO
+                </span>
+              </div>
+              <div className="flex items-center border-t border-black/40">
+                <span className="w-7 bg-[#2a3138] py-0.5 text-center text-white tabular-nums">
+                  {hud.saves}
+                </span>
+                <span className="w-24 bg-[#1d4ed8] px-2 py-0.5 uppercase">
+                  GOLEIRO
+                </span>
+              </div>
+            </div>
+            <div className="flex min-w-[54px] flex-col items-center justify-center border-l border-white/15 bg-[#242a30] px-2 leading-tight">
+              <span className="text-[10px] font-bold text-slate-300">SEQ</span>
+              <span className="text-base font-black text-[#facc15] tabular-nums">
+                {hud.streak}
+              </span>
+            </div>
+          </div>
 
-          <div className="pixel-panel-sm flex bg-[#1b2e4b] p-1">
+          <div className="flex items-center gap-1.5 rounded border border-black/40 bg-[#1a1f24]/85 px-2.5 py-1 text-xs font-bold text-white shadow-lg">
+            <Trophy className="h-4 w-4 text-[#facc15]" />
+            <span>{currentDrillName}</span>
+            <span className="ml-1 text-[11px] text-slate-300 tabular-nums">
+              ({hud.shots} chutes)
+            </span>
+          </div>
+        </div>
+
+        {/* Barra direita: Modos de treino + Reset + Som + Menu */}
+        <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
+          <div className="flex overflow-hidden rounded border border-[#3c444f] bg-[#1a1f24]/85 p-0.5 shadow-lg">
             {DRILL_LABELS.map((item) => {
               const active = hud.drill === item.id;
               return (
@@ -95,10 +120,10 @@ export function TrainingArenaScreen({ onExit }: TrainingArenaScreenProps) {
                   key={item.id}
                   type="button"
                   onClick={() => engineRef.current?.setDrill(item.id)}
-                  className={`cursor-pointer px-2.5 py-1 text-[11px] font-bold ${
+                  className={`cursor-pointer rounded-sm px-2.5 py-1 text-xs font-extrabold transition ${
                     active
-                      ? 'bg-[#f7c948] text-[#181425]'
-                      : 'text-[#f4f4e8] hover:bg-[#2a4369]'
+                      ? 'nss-green-fill text-[#082406]'
+                      : 'text-slate-200 hover:bg-white/10'
                   }`}
                 >
                   [{item.keyNum}] {item.label}
@@ -106,159 +131,114 @@ export function TrainingArenaScreen({ onExit }: TrainingArenaScreenProps) {
               );
             })}
           </div>
-        </div>
 
-        {/* Centro: Placar Clássico de TV Esportiva */}
-        <div className="pointer-events-auto pixel-panel flex items-center gap-3 bg-[#1b2e4b] px-4 py-2 text-[#f4f4e8]">
-          <div className="text-center">
-            <p className="text-[9px] text-[#a7f070]">GOLS</p>
-            <p className="font-pixel mt-0.5 text-base text-[#f7c948] tabular-nums">
-              {hud.goals}
-            </p>
-          </div>
-          <div className="h-7 w-[2px] bg-[#181425]" />
-          <div className="text-center">
-            <p className="text-[9px] text-[#c0cbdc]">CHUTES</p>
-            <p className="font-pixel mt-0.5 text-sm text-[#f4f4e8] tabular-nums">
-              {hud.shots}
-            </p>
-          </div>
-          <div className="h-7 w-[2px] bg-[#181425]" />
-          <div className="text-center">
-            <p className="text-[9px] text-[#5fcde4]">DEFESAS</p>
-            <p className="font-pixel mt-0.5 text-sm text-[#5fcde4] tabular-nums">
-              {hud.saves}
-            </p>
-          </div>
-          <div className="h-7 w-[2px] bg-[#181425]" />
-          <div className="text-center">
-            <p className="text-[9px] text-[#f7c948]">SEQ (REC {hud.bestStreak})</p>
-            <p className="font-pixel mt-0.5 text-sm text-[#f4f4e8] tabular-nums">
-              {hud.streak}
-            </p>
-          </div>
-          <div className="hidden h-7 w-[2px] bg-[#181425] sm:block" />
-          <div className="hidden text-right sm:block">
-            <p className="text-[9px] text-[#c0cbdc]">BOLA</p>
-            <p className="text-xs font-bold text-[#a7f070] tabular-nums">
-              {hud.ballSpeedKmh} KM/H
-            </p>
-          </div>
-        </div>
-
-        {/* Direita: Reset e Som */}
-        <div className="pointer-events-auto flex items-center gap-2">
           <button
             type="button"
             onClick={() => engineRef.current?.resetCurrentDrill()}
-            className="pixel-btn bg-[#f7c948] px-3 py-1.5 text-[11px] font-bold text-[#181425]"
+            title="Resetar jogada (R)"
+            className="nss-btn flex items-center gap-1 rounded px-2.5 py-1 text-xs font-extrabold text-[#1f2937]"
           >
-            [R] RESET
+            <RotateCcw className="h-3.5 w-3.5" />
+            Reset
           </button>
+
           <button
             type="button"
             onClick={() => engineRef.current?.toggleMute()}
-            className={`pixel-btn px-3 py-1.5 text-[11px] font-bold ${
-              hud.muted
-                ? 'bg-[#d93b3b] text-[#f4f4e8]'
-                : 'bg-[#38b764] text-[#181425]'
-            }`}
+            title={hud.muted ? 'Ativar áudio' : 'Silenciar áudio'}
+            className="nss-btn rounded p-1.5 text-[#1f2937]"
           >
-            {hud.muted ? 'SOM: OFF' : 'SOM: ON'}
+            {hud.muted ? (
+              <VolumeX className="h-4 w-4 text-[#dc2626]" />
+            ) : (
+              <Volume2 className="h-4 w-4 text-[#16a34a]" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onExit}
+            className="nss-btn rounded px-3 py-1 text-xs font-extrabold text-[#1f2937]"
+          >
+            Menu
           </button>
         </div>
       </div>
 
-      {/* HUD Inferior */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-3 p-3">
-        {/* Inferior Esquerdo: Medidor de Efeito NSS + Stamina em Blocos */}
-        <div className="pointer-events-auto pixel-panel flex items-center gap-4 bg-[#f5f0dc] p-2.5 text-[#181425]">
-          {/* Bola Pixelada de Efeito (Ponto de Impacto) */}
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => engineRef.current?.resetCurve()}
-              title="Clique ou pressione C para zerar a curva"
-              className="relative flex h-11 w-11 cursor-pointer items-center justify-center border-[3px] border-[#181425] bg-[#f4f4e8]"
-            >
-              {/* Gomos estilizados pixelados */}
-              <span className="h-4 w-4 border-2 border-[#181425]/40 bg-[#c0cbdc]/50" />
-              {/* Ponto vermelho de impacto */}
-              <span
-                className="absolute h-3 w-3 border-2 border-[#181425] bg-[#d93b3b]"
-                style={{
-                  transform: `translate(${Math.round(-hud.curveSetting * 12)}px, 0px)`,
-                }}
-              />
-            </button>
+      {/* Rodapé: Widget compacto de Efeito/Curva + Velocímetro e Guia Discreto */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-2 p-3">
+        {/* Controle de Efeito / Curva estilo bola de impacto */}
+        <div className="pointer-events-auto nss-silver-bar flex items-center gap-3 rounded-md px-3 py-2 text-[#1f2937] shadow-lg">
+          <button
+            type="button"
+            onClick={() => engineRef.current?.resetCurve()}
+            title="Clique ou pressione C para zerar a curva"
+            className="relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[#475569] bg-gradient-to-br from-white via-slate-100 to-slate-300 shadow-inner"
+          >
+            <span className="h-4 w-4 rounded-full border border-slate-400/70" />
+            <span
+              className="absolute h-3 w-3 rounded-full border border-white bg-[#dc2626] shadow transition-transform duration-75"
+              style={{
+                transform: `translate(${-hud.curveSetting * 12}px, 0px)`,
+              }}
+            />
+          </button>
 
-            <div className="w-32">
-              <div className="flex items-center justify-between text-[10px] font-bold">
-                <span>EFEITO</span>
-                <span className="text-[#1b2e4b]">{curveLabel}</span>
+          <div className="w-32">
+            <div className="flex items-center justify-between text-[11px] font-extrabold">
+              <span>EFEITO</span>
+              <span className="text-[#15803d]">{curveLabel}</span>
+            </div>
+            <div className="mt-1 flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => engineRef.current?.adjustCurve(-0.2)}
+                className="nss-dark-bar cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-bold text-white"
+              >
+                Q
+              </button>
+              <div className="relative h-2.5 flex-1 overflow-hidden rounded-sm border border-[#475569] bg-[#334155]">
+                <div className="absolute top-0 bottom-0 left-1/2 w-px bg-white/60" />
+                <div
+                  className="nss-green-fill absolute top-0 bottom-0"
+                  style={
+                    hud.curveSetting >= 0
+                      ? { left: '50%', width: `${hud.curveSetting * 50}%` }
+                      : {
+                          right: '50%',
+                          width: `${Math.abs(hud.curveSetting) * 50}%`,
+                        }
+                  }
+                />
               </div>
-              <div className="mt-1 flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => engineRef.current?.adjustCurve(-0.2)}
-                  className="cursor-pointer border-2 border-[#181425] bg-[#1b2e4b] px-1.5 py-0.5 text-[10px] font-bold text-[#f4f4e8]"
-                >
-                  Q
-                </button>
-                <div className="relative h-3 flex-1 border-2 border-[#181425] bg-[#2c354d]">
-                  <div className="absolute top-0 bottom-0 left-1/2 w-[2px] -translate-x-1/2 bg-[#f4f4e8]/60" />
-                  <div
-                    className="absolute top-0 bottom-0 bg-[#f7c948]"
-                    style={
-                      hud.curveSetting >= 0
-                        ? { left: '50%', width: `${hud.curveSetting * 50}%` }
-                        : {
-                            right: '50%',
-                            width: `${Math.abs(hud.curveSetting) * 50}%`,
-                          }
-                    }
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => engineRef.current?.adjustCurve(0.2)}
-                  className="cursor-pointer border-2 border-[#181425] bg-[#1b2e4b] px-1.5 py-0.5 text-[10px] font-bold text-[#f4f4e8]"
-                >
-                  E
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => engineRef.current?.adjustCurve(0.2)}
+                className="nss-dark-bar cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-bold text-white"
+              >
+                E
+              </button>
             </div>
           </div>
 
-          <div className="h-10 w-[2px] bg-[#181425]/30" />
+          <div className="h-8 w-px bg-[#94a3b8]" />
 
-          {/* Barra de Stamina em Blocos Retrô */}
-          <div className="w-36">
-            <div className="flex items-center justify-between text-[10px] font-bold">
-              <span>FOLEGO</span>
-              <span className="tabular-nums">{hud.stamina}%</span>
-            </div>
-            <div className="mt-1 flex gap-0.5 border-2 border-[#181425] bg-[#181425] p-0.5">
-              {Array.from({ length: staminaBlocks }).map((_, idx) => (
-                <div
-                  key={idx}
-                  className={`h-3 flex-1 ${
-                    idx < filledBlocks ? staminaBlockColor : 'bg-[#2c354d]'
-                  }`}
-                />
-              ))}
-            </div>
+          <div className="min-w-[58px] text-right leading-tight">
+            <p className="text-[10px] font-bold text-[#475569]">VELOCIDADE</p>
+            <p className="text-sm font-black text-[#111827] tabular-nums">
+              {hud.ballSpeedKmh} km/h
+            </p>
           </div>
         </div>
 
-        {/* Inferior Direito: Controles Retrô */}
-        <div className="pixel-panel-sm hidden bg-[#1b2e4b] px-3 py-2 text-[10px] text-[#f4f4e8] md:block">
-          <span className="text-[#f7c948]">WASD</span> MOVER ·{' '}
-          <span className="text-[#f7c948]">SHIFT</span> CORRER ·{' '}
-          <span className="text-[#a7f070]">ESQ</span> CHUTE ·{' '}
-          <span className="text-[#5fcde4]">DIR</span> PASSE ·{' '}
-          <span className="text-[#f7c948]">Q/E/SCROLL</span> CURVA ·{' '}
-          <span className="text-[#f4f4e8]">C</span> ZERAR
+        {/* Guia discreto de controles */}
+        <div className="hidden rounded border border-black/40 bg-[#1a1f24]/82 px-3 py-1.5 text-xs font-semibold text-slate-200 shadow-lg md:block">
+          <span className="font-extrabold text-white">WASD</span> Mover ·{' '}
+          <span className="font-extrabold text-white">Shift</span> Sprint ·{' '}
+          <span className="font-extrabold text-[#4ade80]">Botão Esq.</span> Segurar Chute ·{' '}
+          <span className="font-extrabold text-[#38bdf8]">Botão Dir.</span> Passe ·{' '}
+          <span className="font-extrabold text-[#facc15]">Q / E / Scroll</span> Curva ·{' '}
+          <span className="font-extrabold text-white">R</span> Reset
         </div>
       </div>
     </div>

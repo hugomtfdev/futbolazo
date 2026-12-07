@@ -4,6 +4,22 @@ Registro cronológico das decisões, entregas e aprendizados da nossa dupla indi
 
 ---
 
+## [2026-12-07] — Sprint 1.6: Refinamento Visual Autêntico (Padrão NSS 5 PC)
+### Decisão Criativa
+- Após análise detalhada de 14 screenshots reais do *New Star Soccer 5* PC, abandonamos a estética 8-bit blocão e migramos para a estética autêntica **Classic 2D PC Sports (2010s)**: campo vertical amplo em HD nítido 1:1 + moldura aérea de estádio + Glossy Sports UI.
+
+### Entregas Realizadas
+- **Direção de Arte v2.0 (`docs/ART_DIRECTION.md`):** Documentação completa da estética em campo e fora de campo extraída das referências reais.
+- **Sprites HD 8 Direções & Animador (`src/engine/renderer/characterSprites.ts`, `src/engine/renderer/animator.ts`):** Sprites articulados supersampled em 8 direções reais (N, NE, L, SE, S, SO, O, NO) com 6 frames de corrida, 3 frames de chute sincronizados (`kickAnimTimer`), mergulho do goleiro, técnicos e troca dinâmica de uniforme.
+- **Estádio Completo & Câmera Ampla (`src/engine/renderer/arenaRenderer.ts`, `src/engine/match/trainingArenaEngine.ts`):** Gramado xadrez verde-limão vivo com manchas sutis de terra, marca d'água `★ FUTBOLAZO` atrás do gol, linhas finas brancas, bancos de reservas + área técnica tracejada, fotógrafos atrás do gol, faixa de placas publicitárias, arquibancadas densas com corredores, gol com sombra diagonal realista e HUD diegético completo (seta verde nos pés do atleta, barra de stamina/força sobre a cabeça, estrela/halo no chão sob a bola e minimapa/radar na lateral esquerda).
+- **Moldura Aérea de Estádio & UI Glossy (`src/ui/components/StadiumFrame.tsx`, `src/ui/App.tsx`, `src/ui/screens/TrainingArenaScreen.tsx`):** Menus centralizados dentro da moldura de estádio visto de cima, céu azul com nuvens/grama/bola, barras metálicas prata/grafite, barras verde-limão, estrelas douradas nas habilidades, abas funcionais de Perfil/Ligas/Treino e placar compacto estilo TV no canto superior esquerdo da partida.
+- **Testes:** 15 testes unitários passando (incluindo cobertura para mapeamento de 8 direções e máquina de estados de animação).
+
+### Próximo Passo
+- Playtest comparativo com os prints do NSS 5 PC e início da **Sprint 2 — Vertical Slice da Partida em Tempo Real (IA de companheiros/adversários, pedido de passe, relógio 0–90' e nota 0–10)**.
+
+---
+
 ## [2026-12-07] — Sprint 1.5: Direção de Arte Pixel Art 16-bit & Campo Vertical
 ### Decisão Criativa
 - Pivot visual aprovado antes da Sprint 2 para eliminar a estética genérica de web app e estabelecer a identidade autêntica do **Futbolazo**: **Pixel Art 16-bit Top-Down 3/4 inclinado**, **dia ensolarado vibrante** e **campo vertical nativo (`68m x 105m`)** atacando para o topo.
