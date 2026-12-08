@@ -48,6 +48,35 @@ export const KIT_GOALKEEPER: KitPalette = {
   gloves: '#f2f7ec',
 };
 
+export const KIT_GOALKEEPER_HOME: KitPalette = {
+  id: 'gk-orange',
+  outline: '#14181f',
+  hair: '#221814',
+  skin: '#dfb086',
+  skinShadow: '#ba8458',
+  jersey: '#f97316',
+  jerseyShadow: '#c2410c',
+  trim: '#111827',
+  shorts: '#18202c',
+  socks: '#f97316',
+  boots: '#181c24',
+  gloves: '#f8fafc',
+};
+
+export const KIT_MATCH_AWAY: KitPalette = {
+  id: 'match-away-red',
+  outline: '#14181f',
+  hair: '#1b1616',
+  skin: '#cf9468',
+  skinShadow: '#a66b42',
+  jersey: '#c81e1e',
+  jerseyShadow: '#8e1313',
+  trim: '#f8fafc',
+  shorts: '#f1f5f9',
+  socks: '#c81e1e',
+  boots: '#181c24',
+};
+
 export const KIT_WALL_DEFENDER: KitPalette = {
   id: 'wall-red',
   outline: '#14181f',

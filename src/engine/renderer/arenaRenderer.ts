@@ -7,9 +7,11 @@ import {
 } from '@/engine/match/player';
 import {
   resolveGoalkeeperAnim,
+  type GoalkeeperAnimAction,
   type GoalkeeperState,
   type WallDummy,
 } from '@/engine/ai/goalkeeper';
+import { type MatchFieldActor } from '@/engine/ai/formations';
 import { type Vec2 } from '@/engine/physics/vector2';
 import {
   angleToDir8,
@@ -30,6 +32,8 @@ import {
   getCharacterSprite,
   getGoalkeeperDiveSprite,
   KIT_GOALKEEPER,
+  KIT_GOALKEEPER_HOME,
+  KIT_MATCH_AWAY,
   KIT_PLAYER_TRAINING,
   KIT_WALL_DEFENDER,
   type KitPalette,
@@ -72,6 +76,12 @@ export interface ArenaRenderState {
   ball: BallState;
   player: PlayerState;
   goalkeeper: GoalkeeperState;
+  homeGoalkeeper?: GoalkeeperState;
+  fieldActors?: MatchFieldActor[];
+  homeKit?: KitPalette;
+  awayKit?: KitPalette;
+  homeGkKit?: KitPalette;
+  awayGkKit?: KitPalette;
   wall: WallDummy[];
   camera: CameraState;
   aimWorld: Vec2;
@@ -155,6 +165,11 @@ export function renderArena(
   type DrawItem = { sortY: number; draw: () => void };
   const items: DrawItem[] = [];
 
+  const homeKit = state.homeKit ?? KIT_PLAYER_TRAINING;
+  const awayKit = state.awayKit ?? KIT_MATCH_AWAY;
+  const awayGkKit = state.awayGkKit ?? KIT_GOALKEEPER;
+  const homeGkKit = state.homeGkKit ?? KIT_GOALKEEPER_HOME;
+
   for (const dummy of state.wall) {
     items.push({
       sortY: dummy.y,
@@ -162,14 +177,32 @@ export function renderArena(
     });
   }
 
+  if (state.fieldActors) {
+    for (const actor of state.fieldActors) {
+      const actorKit = actor.team === 'home' ? homeKit : awayKit;
+      items.push({
+        sortY: actor.y,
+        draw: () => drawMatchFieldActor(ctx, actor, actorKit),
+      });
+    }
+  }
+
   items.push({
     sortY: state.goalkeeper.y,
-    draw: () => drawGoalkeeper(ctx, state.goalkeeper, state.time),
+    draw: () => drawGoalkeeper(ctx, state.goalkeeper, state.time, awayGkKit),
   });
+
+  if (state.homeGoalkeeper) {
+    const homeGk = state.homeGoalkeeper;
+    items.push({
+      sortY: homeGk.y,
+      draw: () => drawGoalkeeper(ctx, homeGk, state.time, homeGkKit),
+    });
+  }
 
   items.push({
     sortY: state.player.y,
-    draw: () => drawPlayer(ctx, state.player),
+    draw: () => drawPlayer(ctx, state.player, homeKit),
   });
 
   if (!ballOverGoalRoof) {
@@ -448,14 +481,41 @@ function drawWallDummy(ctx: CanvasRenderingContext2D, dummy: WallDummy): void {
   drawAthleteSprite(ctx, KIT_WALL_DEFENDER, 'S', 'idle', 0, dummy.x, dummy.y, 0.98);
 }
 
+function drawMatchFieldActor(
+  ctx: CanvasRenderingContext2D,
+  actor: MatchFieldActor,
+  kit: KitPalette,
+): void {
+  drawCastShadow(ctx, actor.x, actor.y, 0.46, 0.27, 1.72);
+  const speed = Math.hypot(actor.vx, actor.vy);
+  const dir8 = angleToDir8(actor.facing);
+  const { action, frame } = resolvePlayerAnim(speed, actor.stridePhase, 0);
+  drawAthleteSprite(ctx, kit, dir8, action, frame, actor.x, actor.y, 1.0);
+}
+
+function mapGoalkeeperActionForFacing(
+  action: GoalkeeperAnimAction,
+  facing: 'S' | 'N',
+): GoalkeeperAnimAction {
+  // Na linha 'N' (rotacionada 180° no Blender), esquerda/direita locais invertem na tela
+  if (facing === 'S') return action;
+  if (action === 'sidestep_left') return 'sidestep_right';
+  if (action === 'sidestep_right') return 'sidestep_left';
+  if (action === 'dive_left') return 'dive_right';
+  if (action === 'dive_right') return 'dive_left';
+  return action;
+}
+
 function drawGoalkeeper(
   ctx: CanvasRenderingContext2D,
   gk: GoalkeeperState,
   time: number,
+  kit: KitPalette = KIT_GOALKEEPER,
 ): void {
   const { action, frame } = resolveGoalkeeperAnim(gk);
-  const gkFacing: 'S' | 'N' = Math.sin(gk.facing) >= 0 ? 'S' : 'N';
-  const dedicatedSlice = getAtlasGoalkeeperSlice(KIT_GOALKEEPER, gkFacing, action, frame);
+  const gkFacing: 'S' | 'N' = gk.side === 'top' ? 'S' : 'N';
+  const mappedAction = mapGoalkeeperActionForFacing(action, gkFacing);
+  const dedicatedSlice = getAtlasGoalkeeperSlice(kit, gkFacing, mappedAction, frame);
 
   if (dedicatedSlice) {
     // Todas as ações do goleiro compartilham exatamente a mesma escala ortográfica (3.15m x 2.45m * 1.09)
@@ -484,7 +544,7 @@ function drawGoalkeeper(
   void time;
   if (gk.diving) {
     drawCastShadow(ctx, gk.x, gk.y + 0.15, 1.05, 0.34, 0.9);
-    const diveSlice = getAtlasGoalkeeperDiveSlice(KIT_GOALKEEPER, gk.diveDirX);
+    const diveSlice = getAtlasGoalkeeperDiveSlice(kit, gk.diveDirX);
     if (diveSlice) {
       const drawW = 3.25;
       const drawH = 2.17;
@@ -500,18 +560,22 @@ function drawGoalkeeper(
         drawH,
       );
     } else {
-      const diveSprite = getGoalkeeperDiveSprite(KIT_GOALKEEPER, gk.diveDirX);
+      const diveSprite = getGoalkeeperDiveSprite(kit, gk.diveDirX);
       const drawW = 2.4;
       const drawH = 1.2;
       ctx.drawImage(diveSprite, gk.x - drawW / 2, gk.y - drawH * 0.62, drawW, drawH);
     }
   } else {
     drawCastShadow(ctx, gk.x, gk.y, 0.48, 0.28, 1.76);
-    drawAthleteSprite(ctx, KIT_GOALKEEPER, gkFacing, 'gk_ready', 0, gk.x, gk.y, 1.02);
+    drawAthleteSprite(ctx, kit, gkFacing, 'gk_ready', 0, gk.x, gk.y, 1.02);
   }
 }
 
-function drawPlayer(ctx: CanvasRenderingContext2D, player: PlayerState): void {
+function drawPlayer(
+  ctx: CanvasRenderingContext2D,
+  player: PlayerState,
+  kit: KitPalette = KIT_PLAYER_TRAINING,
+): void {
   drawCastShadow(ctx, player.x, player.y, 0.48, 0.28, 1.72);
 
   const speed = Math.hypot(player.vx, player.vy);
@@ -522,7 +586,7 @@ function drawPlayer(ctx: CanvasRenderingContext2D, player: PlayerState): void {
     player.kickAnimTimer,
   );
 
-  drawAthleteSprite(ctx, KIT_PLAYER_TRAINING, dir8, action, frame, player.x, player.y, 1.0);
+  drawAthleteSprite(ctx, kit, dir8, action, frame, player.x, player.y, 1.0);
 }
 
 function drawBallGroundHalo(ctx: CanvasRenderingContext2D, ball: BallState): void {
@@ -666,7 +730,7 @@ function drawMinimapRadar(
   const toMapY = (wy: number) =>
     y0 + Math.max(0, Math.min(1, wy / PITCH.height)) * mapH;
 
-  // Barreira
+  // Barreira (Arena de Treino)
   ctx.fillStyle = '#dc2626';
   for (const d of state.wall) {
     ctx.beginPath();
@@ -674,16 +738,40 @@ function drawMinimapRadar(
     ctx.fill();
   }
 
-  // Goleiro
+  // Os 19 atletas de linha da partida 11v11 (companheiros e adversários)
+  if (state.fieldActors) {
+    for (const actor of state.fieldActors) {
+      ctx.fillStyle = actor.team === 'home' ? '#fde047' : '#dc2626';
+      ctx.beginPath();
+      ctx.arc(toMapX(actor.x), toMapY(actor.y), 2.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Goleiro visitante (Norte)
   ctx.fillStyle = '#0284c7';
   ctx.beginPath();
-  ctx.arc(toMapX(state.goalkeeper.x), toMapY(state.goalkeeper.y), 2.8, 0, Math.PI * 2);
+  ctx.arc(toMapX(state.goalkeeper.x), toMapY(state.goalkeeper.y), 2.6, 0, Math.PI * 2);
   ctx.fill();
 
-  // Jogador (destaque azul-escuro com borda amarela)
-  ctx.fillStyle = '#facc15';
+  // Goleiro da casa (Sul)
+  if (state.homeGoalkeeper) {
+    ctx.fillStyle = '#f97316';
+    ctx.beginPath();
+    ctx.arc(
+      toMapX(state.homeGoalkeeper.x),
+      toMapY(state.homeGoalkeeper.y),
+      2.6,
+      0,
+      Math.PI * 2,
+    );
+    ctx.fill();
+  }
+
+  // Jogador controlado (destaque verde-neon com contorno escuro)
+  ctx.fillStyle = '#25e61e';
   ctx.beginPath();
-  ctx.arc(toMapX(state.player.x), toMapY(state.player.y), 3.4, 0, Math.PI * 2);
+  ctx.arc(toMapX(state.player.x), toMapY(state.player.y), 3.3, 0, Math.PI * 2);
   ctx.fill();
   ctx.strokeStyle = '#111827';
   ctx.lineWidth = 1;

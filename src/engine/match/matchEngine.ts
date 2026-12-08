@@ -1,0 +1,661 @@
+import { PITCH } from '@/engine/match/pitch';
+import {
+  createBall,
+  stepBallPhysics,
+  type BallState,
+} from '@/engine/physics/ball';
+import {
+  createPlayer,
+  stepPlayer,
+  type PlayerState,
+} from '@/engine/match/player';
+import {
+  createGoalkeeper,
+  stepGoalkeeper,
+  type GoalkeeperState,
+} from '@/engine/ai/goalkeeper';
+import {
+  createMatchFieldActors,
+  resetActorsToKickoff,
+  stepFormationActors,
+  USER_STRIKER_KICKOFF,
+  type MatchFieldActor,
+} from '@/engine/ai/formations';
+import {
+  createMatchRulesState,
+  registerMatchGoal,
+  startSecondHalf,
+  stepMatchRules,
+  type MatchPhase,
+  type MatchRulesState,
+} from '@/engine/match/matchRules';
+import {
+  renderArena,
+  type CameraState,
+  type FloatingCallout,
+  type Particle,
+} from '@/engine/renderer/arenaRenderer';
+import { SoundEngine } from '@/audio/soundEngine';
+import { type Vec2 } from '@/engine/physics/vector2';
+
+export interface MatchClubInfo {
+  name: string;
+  shortName: string;
+  badgeColor: string;
+}
+
+export interface MatchHudSnapshot {
+  homeClub: MatchClubInfo;
+  awayClub: MatchClubInfo;
+  homeScore: number;
+  awayScore: number;
+  half: 1 | 2;
+  displayMinute: number;
+  phase: MatchPhase;
+  stamina: number;
+  curveSetting: number;
+  ballSpeedKmh: number;
+  muted: boolean;
+  fps: number;
+}
+
+const FIXED_DT = 1 / 60;
+
+const DEFAULT_HOME_CLUB: MatchClubInfo = {
+  name: 'Atlético da Serra',
+  shortName: 'ATS',
+  badgeColor: '#ca8a04',
+};
+
+const DEFAULT_AWAY_CLUB: MatchClubInfo = {
+  name: 'União do Cerrado',
+  shortName: 'UCE',
+  badgeColor: '#b91c1c',
+};
+
+/**
+ * Motor da Partida em Tempo Real (Sprint 2.1 — Base 11v11):
+ * - 22 atletas em campo (usuário centroavante #9 + 9 companheiros + 10 adversários + 2 goleiros)
+ * - Blocos táticos em formação 4-4-2 que sobem, descem e basculam acompanhando a bola
+ * - Relógio escalado (2 tempos de 90s reais = 0'-45' e 45'-90'), placar, saída de bola e intervalo
+ * - Zero React no loop 60 FPS
+ */
+export class MatchEngine {
+  private canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private onHudUpdate: (snapshot: MatchHudSnapshot) => void;
+  private sound = new SoundEngine();
+
+  private rafId: number | null = null;
+  private lastTimestamp = 0;
+  private accumulator = 0;
+  private elapsedTime = 0;
+  private hudEmitTimer = 0;
+  private smoothedFps = 60;
+
+  private rules: MatchRulesState = createMatchRulesState();
+  private ball: BallState = createBall(PITCH.centerX, PITCH.centerY);
+  private player: PlayerState = createPlayer(USER_STRIKER_KICKOFF.x, USER_STRIKER_KICKOFF.y);
+  private awayGoalkeeper: GoalkeeperState = createGoalkeeper('top');
+  private homeGoalkeeper: GoalkeeperState = createGoalkeeper('bottom');
+  private fieldActors: MatchFieldActor[] = createMatchFieldActors();
+
+  private camera: CameraState = {
+    x: PITCH.centerX,
+    y: PITCH.centerY,
+    pixelsPerMeter: 15,
+    shakeTime: 0,
+    shakeIntensity: 0,
+  };
+
+  private particles: Particle[] = [];
+  private callout: FloatingCallout | null = null;
+  private netRippleTop = 0;
+  private netRippleBottom = 0;
+  private netImpactTopX = PITCH.centerX;
+  private netImpactBottomX = PITCH.centerX;
+  private celebrationTimer = 0;
+
+  // Input
+  private keys = new Set<string>();
+  private mouseScreen: Vec2 = { x: 0, y: 0 };
+  private aimWorld: Vec2 = { x: PITCH.centerX, y: 0 };
+  private leftMouseDown = false;
+  private pendingReleaseShot = false;
+  private pendingQuickPass = false;
+  private curveSetting = 0;
+
+  constructor(
+    canvas: HTMLCanvasElement,
+    onHudUpdate: (snapshot: MatchHudSnapshot) => void,
+  ) {
+    this.canvas = canvas;
+    const context = canvas.getContext('2d');
+    if (!context) {
+      throw new Error('Não foi possível inicializar o contexto 2D do Canvas.');
+    }
+    this.ctx = context;
+    this.onHudUpdate = onHudUpdate;
+
+    this.restartMatch();
+  }
+
+  public start(): void {
+    this.resizeCanvas();
+    window.addEventListener('resize', this.handleResize);
+    window.addEventListener('keydown', this.handleKeyDown);
+    window.addEventListener('keyup', this.handleKeyUp);
+    this.canvas.addEventListener('mousemove', this.handleMouseMove);
+    this.canvas.addEventListener('mousedown', this.handleMouseDown);
+    window.addEventListener('mouseup', this.handleMouseUp);
+    this.canvas.addEventListener('wheel', this.handleWheel, { passive: false });
+    this.canvas.addEventListener('contextmenu', this.handleContextMenu);
+
+    this.lastTimestamp = performance.now();
+    this.emitHud();
+    this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  public destroy(): void {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('keydown', this.handleKeyDown);
+    window.removeEventListener('keyup', this.handleKeyUp);
+    this.canvas.removeEventListener('mousemove', this.handleMouseMove);
+    this.canvas.removeEventListener('mousedown', this.handleMouseDown);
+    window.removeEventListener('mouseup', this.handleMouseUp);
+    this.canvas.removeEventListener('wheel', this.handleWheel);
+    this.canvas.removeEventListener('contextmenu', this.handleContextMenu);
+  }
+
+  public restartMatch(): void {
+    this.rules = createMatchRulesState();
+    this.particles = [];
+    this.netRippleTop = 0;
+    this.netRippleBottom = 0;
+    this.celebrationTimer = 0;
+    this.setupKickoffPositions();
+    this.showCallout('1º TEMPO', 'Saída de bola no círculo central', '#facc15', 1.35);
+    this.emitHud();
+  }
+
+  public continueSecondHalf(): void {
+    if (!startSecondHalf(this.rules)) return;
+    this.player.stamina = Math.min(100, this.player.stamina + 35);
+    this.setupKickoffPositions();
+    this.showCallout('2º TEMPO', 'Bola rolando para a etapa final!', '#facc15', 1.35);
+    this.emitHud();
+  }
+
+  public toggleMute(): void {
+    this.sound.setMuted(!this.sound.isMuted());
+    this.emitHud();
+  }
+
+  public adjustCurve(delta: number): void {
+    this.curveSetting = Math.max(
+      -1,
+      Math.min(1, Number((this.curveSetting + delta).toFixed(2))),
+    );
+    this.emitHud();
+  }
+
+  public resetCurve(): void {
+    this.curveSetting = 0;
+    this.emitHud();
+  }
+
+  private setupKickoffPositions(): void {
+    this.ball = createBall(PITCH.centerX, PITCH.centerY);
+    const savedStamina = this.player ? this.player.stamina : 100;
+    this.player = createPlayer(USER_STRIKER_KICKOFF.x, USER_STRIKER_KICKOFF.y);
+    this.player.jerseyNumber = 9;
+    this.player.stamina = this.rules.half === 1 && this.rules.halfElapsedSeconds === 0
+      ? 100
+      : savedStamina;
+    this.player.facing = -Math.PI / 2;
+
+    this.awayGoalkeeper = createGoalkeeper('top');
+    this.homeGoalkeeper = createGoalkeeper('bottom');
+    resetActorsToKickoff(this.fieldActors);
+
+    this.camera.x = PITCH.centerX;
+    this.camera.y = PITCH.centerY - 2;
+  }
+
+  private loop = (timestamp: number): void => {
+    const rawDelta = (timestamp - this.lastTimestamp) / 1000;
+    const rawDt = Math.min(0.05, Math.max(0, rawDelta));
+    this.lastTimestamp = timestamp;
+
+    if (rawDelta > 0.001 && rawDelta < 0.25) {
+      const instantFps = 1 / rawDelta;
+      this.smoothedFps = this.smoothedFps * 0.9 + instantFps * 0.1;
+    }
+
+    this.accumulator += rawDt;
+    while (this.accumulator >= FIXED_DT) {
+      this.fixedUpdate(FIXED_DT);
+      this.accumulator -= FIXED_DT;
+    }
+
+    this.render();
+    this.rafId = requestAnimationFrame(this.loop);
+  };
+
+  private fixedUpdate(dt: number): void {
+    this.elapsedTime += dt;
+
+    if (this.keys.has('KeyQ')) {
+      this.curveSetting = Math.max(-1, this.curveSetting - 1.35 * dt);
+    }
+    if (this.keys.has('KeyE')) {
+      this.curveSetting = Math.min(1, this.curveSetting + 1.35 * dt);
+    }
+
+    this.updateAimWorld();
+
+    // 1. Regras de relógio, fases, intervalo e fim de jogo
+    const ruleEvents = stepMatchRules(this.rules, dt);
+    for (const evt of ruleEvents) {
+      if (evt.type === 'kickoff_start') {
+        this.sound.playWhistle('short');
+        this.emitHud();
+      } else if (evt.type === 'reset_kickoff') {
+        this.setupKickoffPositions();
+        this.emitHud();
+      } else if (evt.type === 'halftime') {
+        this.sound.playWhistle('long');
+        this.player.isCharging = false;
+        this.player.chargeTime = 0;
+        this.showCallout('INTERVALO', `${this.rules.homeScore} x ${this.rules.awayScore}`, '#facc15', 1.8);
+        this.emitHud();
+      } else if (evt.type === 'fulltime') {
+        this.sound.playWhistle('long');
+        this.player.isCharging = false;
+        this.player.chargeTime = 0;
+        this.showCallout('FIM DE JOGO', `${this.rules.homeScore} x ${this.rules.awayScore}`, '#4ade80', 2.4);
+        this.emitHud();
+      }
+    }
+
+    const phase = this.rules.phase;
+    const canControlPlayer = phase === 'playing';
+    const simulateBallAndGks = phase === 'playing' || phase === 'goal_scored';
+
+    // 2. Controle do atleta do usuário (Centroavante #9)
+    if (canControlPlayer) {
+      const moveX =
+        (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) -
+        (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
+      const moveY =
+        (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0) -
+        (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0);
+
+      const playerResult = stepPlayer(
+        this.player,
+        this.ball,
+        {
+          moveX,
+          moveY,
+          sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
+          aimWorld: this.aimWorld,
+          chargingShot: this.leftMouseDown,
+          releaseShot: this.pendingReleaseShot,
+          quickPass: this.pendingQuickPass,
+          curveSetting: this.curveSetting,
+        },
+        dt,
+      );
+
+      if (playerResult.kicked) {
+        this.sound.playKick(playerResult.kickPower);
+        this.spawnGrassBurst(this.ball.x, this.ball.y, 6);
+      }
+    } else {
+      // Desacelera suavemente durante kickoff/comemoração/intervalo
+      this.player.vx *= Math.exp(-8 * dt);
+      this.player.vy *= Math.exp(-8 * dt);
+      this.player.isCharging = false;
+      this.player.chargeTime = 0;
+      if (this.player.kickAnimTimer > 0) {
+        this.player.kickAnimTimer = Math.max(0, this.player.kickAnimTimer - dt);
+      }
+    }
+
+    this.pendingReleaseShot = false;
+    this.pendingQuickPass = false;
+
+    // 3. Física 2.5D da bola e gols (Norte e Sul)
+    if (simulateBallAndGks && !this.player.hasBall) {
+      const events = stepBallPhysics(this.ball, dt);
+      for (const evt of events) {
+        if (evt.type === 'bounce') {
+          this.sound.playBounce(evt.intensity);
+        } else if (evt.type === 'post_hit') {
+          this.sound.playPostHit(evt.intensity);
+          this.triggerShake(0.22, 5 * evt.intensity);
+          this.spawnSparks(evt.x, evt.y, '#f8fafc', 12);
+          this.showCallout('NA TRAVE!', 'Quase gol!', '#facc15', 1.2);
+        } else if (evt.type === 'goal') {
+          this.handleGoal(evt.side, evt.speed);
+        }
+      }
+    }
+
+    // 4. Ambos os goleiros (visitante no Gol Norte + casa no Gol Sul)
+    if (simulateBallAndGks) {
+      const awaySave = stepGoalkeeper(this.awayGoalkeeper, this.ball, dt);
+      const homeSave = stepGoalkeeper(this.homeGoalkeeper, this.ball, dt);
+      if (awaySave.saved || homeSave.saved) {
+        const intensity = Math.max(awaySave.saveIntensity, homeSave.saveIntensity);
+        this.sound.playSave(intensity);
+        this.triggerShake(0.14, 3.5);
+        this.spawnSparks(this.ball.x, this.ball.y, '#38bdf8', 10);
+        this.showCallout('DEFENDEU!', 'Grande defesa do goleiro', '#38bdf8', 1.1);
+      }
+    }
+
+    // 5. Posicionamento tático em bloco dos 19 atletas de linha (4-4-2)
+    if (phase === 'playing' || phase === 'kickoff') {
+      stepFormationActors(
+        this.fieldActors,
+        { x: this.ball.x, y: this.ball.y },
+        dt,
+        phase === 'kickoff',
+      );
+    } else {
+      for (const actor of this.fieldActors) {
+        actor.vx *= Math.exp(-8 * dt);
+        actor.vy *= Math.exp(-8 * dt);
+      }
+    }
+
+    this.netRippleTop = Math.max(0, this.netRippleTop - dt * 1.4);
+    this.netRippleBottom = Math.max(0, this.netRippleBottom - dt * 1.4);
+    this.celebrationTimer = Math.max(0, this.celebrationTimer - dt);
+    if (this.camera.shakeTime > 0) {
+      this.camera.shakeTime = Math.max(0, this.camera.shakeTime - dt);
+    }
+    if (this.callout) {
+      this.callout.timer -= dt;
+      if (this.callout.timer <= 0) this.callout = null;
+    }
+    this.updateParticles(dt);
+    this.updateCamera(dt);
+
+    this.hudEmitTimer += dt;
+    if (this.hudEmitTimer >= 0.08) {
+      this.hudEmitTimer = 0;
+      this.emitHud();
+    }
+  }
+
+  private handleGoal(netSide: 'top' | 'bottom', speed: number): void {
+    const scoringTeam = registerMatchGoal(this.rules, netSide);
+    if (!scoringTeam) return;
+
+    this.sound.playGoal();
+    this.celebrationTimer = 2.2;
+
+    if (netSide === 'top') {
+      this.netRippleTop = 1.0;
+      this.netImpactTopX = this.ball.x;
+    } else {
+      this.netRippleBottom = 1.0;
+      this.netImpactBottomX = this.ball.x;
+    }
+
+    const kmh = Math.round(speed * 3.6);
+    const clubName =
+      scoringTeam === 'home' ? DEFAULT_HOME_CLUB.name : DEFAULT_AWAY_CLUB.name;
+    const title = scoringTeam === 'home' ? 'GOOOOL!' : 'GOL ADVERSÁRIO!';
+    const color = scoringTeam === 'home' ? '#26e31c' : '#ef4444';
+
+    this.showCallout(
+      title,
+      `${clubName} • ${this.rules.homeScore} x ${this.rules.awayScore} (${kmh} km/h)`,
+      color,
+      2.0,
+    );
+    this.triggerShake(0.3, 6.5);
+    this.spawnGoalConfetti(this.ball.x, this.ball.y);
+    this.emitHud();
+  }
+
+  private updateCamera(dt: number): void {
+    const targetX = this.player.x * 0.6 + this.ball.x * 0.25 + PITCH.centerX * 0.15;
+    const targetY = this.player.y * 0.62 + this.ball.y * 0.38 - 4.0;
+
+    const smooth = Math.min(1, 5.4 * dt);
+    this.camera.x += (targetX - this.camera.x) * smooth;
+    this.camera.y += (targetY - this.camera.y) * smooth;
+
+    const ppm = this.camera.pixelsPerMeter;
+    const halfViewW = this.canvas.clientWidth / (2 * ppm);
+    const halfViewH = this.canvas.clientHeight / (2 * ppm);
+
+    const minX = -12 + halfViewW;
+    const maxX = PITCH.width + 12 - halfViewW;
+    const minY = -13 + halfViewH;
+    const maxY = PITCH.height + 13 - halfViewH;
+
+    if (minX < maxX) {
+      this.camera.x = Math.max(minX, Math.min(maxX, this.camera.x));
+    } else {
+      this.camera.x = PITCH.centerX;
+    }
+
+    if (minY < maxY) {
+      this.camera.y = Math.max(minY, Math.min(maxY, this.camera.y));
+    }
+  }
+
+  private updateAimWorld(): void {
+    const viewW = this.canvas.clientWidth;
+    const viewH = this.canvas.clientHeight;
+    const ppm = this.camera.pixelsPerMeter;
+    this.aimWorld = {
+      x: this.camera.x + (this.mouseScreen.x - viewW / 2) / ppm,
+      y: this.camera.y + (this.mouseScreen.y - viewH / 2) / ppm,
+    };
+  }
+
+  private render(): void {
+    const viewW = this.canvas.clientWidth;
+    const viewH = this.canvas.clientHeight;
+    renderArena(this.ctx, viewW, viewH, {
+      ball: this.ball,
+      player: this.player,
+      goalkeeper: this.awayGoalkeeper,
+      homeGoalkeeper: this.homeGoalkeeper,
+      fieldActors: this.fieldActors,
+      wall: [],
+      camera: this.camera,
+      aimWorld: this.aimWorld,
+      curveSetting: this.curveSetting,
+      netRippleTop: this.netRippleTop,
+      netRippleBottom: this.netRippleBottom,
+      netImpactTopX: this.netImpactTopX,
+      netImpactBottomX: this.netImpactBottomX,
+      celebrationTimer: this.celebrationTimer,
+      particles: this.particles,
+      callout: this.callout,
+      time: this.elapsedTime,
+    });
+  }
+
+  private emitHud(): void {
+    const speedMs = Math.hypot(this.ball.vx, this.ball.vy, this.ball.vz);
+    this.onHudUpdate({
+      homeClub: DEFAULT_HOME_CLUB,
+      awayClub: DEFAULT_AWAY_CLUB,
+      homeScore: this.rules.homeScore,
+      awayScore: this.rules.awayScore,
+      half: this.rules.half,
+      displayMinute: this.rules.displayMinute,
+      phase: this.rules.phase,
+      stamina: Math.round(this.player.stamina),
+      curveSetting: this.curveSetting,
+      ballSpeedKmh: Math.round(speedMs * 3.6),
+      muted: this.sound.isMuted(),
+      fps: Math.round(this.smoothedFps),
+    });
+  }
+
+  private triggerShake(duration: number, intensity: number): void {
+    this.camera.shakeTime = Math.max(this.camera.shakeTime, duration);
+    this.camera.shakeIntensity = Math.max(this.camera.shakeIntensity, intensity);
+  }
+
+  private showCallout(
+    text: string,
+    subtext: string | undefined,
+    color: string,
+    duration: number,
+  ): void {
+    this.callout = {
+      text,
+      subtext,
+      color,
+      timer: duration,
+      maxTimer: duration,
+    };
+  }
+
+  private spawnGrassBurst(x: number, y: number, count: number): void {
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const spd = 1 + Math.random() * 3;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * spd,
+        vy: Math.sin(angle) * spd,
+        color: '#a3e635',
+        size: 0.25,
+        life: 0.32,
+        maxLife: 0.32,
+      });
+    }
+  }
+
+  private spawnSparks(x: number, y: number, color: string, count: number): void {
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const spd = 2.5 + Math.random() * 6;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * spd,
+        vy: Math.sin(angle) * spd,
+        color,
+        size: 0.3,
+        life: 0.42,
+        maxLife: 0.42,
+      });
+    }
+  }
+
+  private spawnGoalConfetti(x: number, y: number): void {
+    const colors = ['#26e31c', '#facc15', '#38bdf8', '#ffffff', '#ef4444'];
+    for (let i = 0; i < 38; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const spd = 3 + Math.random() * 11;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * spd,
+        vy: Math.sin(angle) * spd,
+        color: colors[i % colors.length],
+        size: 0.36,
+        life: 0.85 + Math.random() * 0.5,
+        maxLife: 1.35,
+      });
+    }
+  }
+
+  private updateParticles(dt: number): void {
+    for (const p of this.particles) {
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= Math.exp(-3.2 * dt);
+      p.vy *= Math.exp(-3.2 * dt);
+      p.life -= dt;
+    }
+    this.particles = this.particles.filter((p) => p.life > 0);
+  }
+
+  private resizeCanvas(): void {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const width = this.canvas.clientWidth;
+    const height = this.canvas.clientHeight;
+    this.canvas.width = Math.max(1, Math.floor(width * dpr));
+    this.canvas.height = Math.max(1, Math.floor(height * dpr));
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // Enquadramento amplo oficial do Futbolazo (~84m de largura)
+    this.camera.pixelsPerMeter = Math.max(11.5, Math.min(20, width / 84));
+  }
+
+  private handleResize = (): void => {
+    this.resizeCanvas();
+  };
+
+  private handleKeyDown = (e: KeyboardEvent): void => {
+    this.keys.add(e.code);
+
+    if (e.code === 'KeyC') {
+      this.resetCurve();
+    } else if (e.code === 'Space') {
+      if (this.rules.phase === 'halftime') {
+        e.preventDefault();
+        this.continueSecondHalf();
+      } else if (this.rules.phase === 'fulltime') {
+        e.preventDefault();
+        this.restartMatch();
+      }
+    }
+  };
+
+  private handleKeyUp = (e: KeyboardEvent): void => {
+    this.keys.delete(e.code);
+  };
+
+  private handleMouseMove = (e: MouseEvent): void => {
+    const rect = this.canvas.getBoundingClientRect();
+    this.mouseScreen = {
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top,
+    };
+  };
+
+  private handleMouseDown = (e: MouseEvent): void => {
+    if (this.rules.phase !== 'playing') return;
+    if (e.button === 0) {
+      this.leftMouseDown = true;
+    } else if (e.button === 2) {
+      this.pendingQuickPass = true;
+    }
+  };
+
+  private handleMouseUp = (e: MouseEvent): void => {
+    if (e.button === 0 && this.leftMouseDown) {
+      this.leftMouseDown = false;
+      this.pendingReleaseShot = true;
+    }
+  };
+
+  private handleWheel = (e: WheelEvent): void => {
+    e.preventDefault();
+    const step = e.deltaY > 0 ? 0.14 : -0.14;
+    this.adjustCurve(step);
+  };
+
+  private handleContextMenu = (e: MouseEvent): void => {
+    e.preventDefault();
+  };
+}

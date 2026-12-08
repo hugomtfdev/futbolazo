@@ -173,4 +173,49 @@ export class SoundEngine {
     gain.connect(ctx.destination);
     crowd.start(now);
   }
+
+  public playWhistle(kind: 'short' | 'long' = 'short'): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const bursts =
+      kind === 'long'
+        ? [
+            { start: 0, dur: 0.14 },
+            { start: 0.2, dur: 0.14 },
+            { start: 0.4, dur: 0.36 },
+          ]
+        : [{ start: 0, dur: 0.22 }];
+
+    for (const burst of bursts) {
+      const osc = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const lfoGain = ctx.createGain();
+      const gain = ctx.createGain();
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(2820, now + burst.start);
+
+      // Leve vibração da bolinha do apito
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(34, now + burst.start);
+      lfoGain.gain.setValueAtTime(75, now + burst.start);
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+
+      gain.gain.setValueAtTime(0.001, now + burst.start);
+      gain.gain.linearRampToValueAtTime(0.11, now + burst.start + 0.02);
+      gain.gain.setValueAtTime(0.1, now + burst.start + burst.dur - 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + burst.start + burst.dur);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(now + burst.start);
+      lfo.start(now + burst.start);
+      osc.stop(now + burst.start + burst.dur + 0.02);
+      lfo.stop(now + burst.start + burst.dur + 0.02);
+    }
+  }
 }

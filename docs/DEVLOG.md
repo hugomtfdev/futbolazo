@@ -4,6 +4,26 @@ Registro cronológico das decisões, entregas e aprendizados da nossa dupla indi
 
 ---
 
+## [2026-12-08] — Sprint 2.1: Base da Partida em Tempo Real (11v11)
+### Entregas Realizadas
+- **Regras puras da partida (`src/engine/match/matchRules.ts`):** Relógio escalado de 2 tempos de 90s reais (`0'–45'` e `45'–90'`), placar, saída de bola (`kickoff`), comemoração de gol com reposição automática ao centro, intervalo (`halftime`) e fim de jogo (`fulltime`).
+- **Formações 4-4-2 e 22 atletas em campo (`src/engine/ai/formations.ts`, `src/engine/ai/goalkeeper.ts`):** 19 atletas de linha controlados por IA (9 companheiros + 10 adversários) deslocando-se em bloco acompanhando a bola (subida, descida e basculação lateral com separação suave), somados ao atleta do jogador (Centroavante `#9`) e aos dois goleiros reativos (Norte e Sul).
+- **Novo motor `MatchEngine` & Tela `Partida Rápida` (`src/engine/match/matchEngine.ts`, `src/ui/screens/QuickMatchScreen.tsx`, `src/ui/App.tsx`):** Loop 60 FPS independente da Arena, renderização dos 22 atletas via atlas 3D→2D no `arenaRenderer.ts` + 22 pontos no minimapa, apito procedural no `SoundEngine` e indicador discreto de FPS.
+- **Testes:** Cobertura unitária para regras/relógio (`tests/match/matchRules.test.ts`) e formações/dois goleiros (`tests/match/formations.test.ts`).
+
+---
+
+## [2026-12-07] — Sprint 1.7: Identidade Visual 2.5D, Estádio HD & Atletas Blender 3D→2D
+### Decisão Criativa
+- Evoluímos a identidade visual do Futbolazo para **2D ortográfico semi-realista** com iluminação solar coerente, substituindo gols chapados, gramado liso e bonecos geométricos por projeção 2.5D real, texturas de alta densidade e spritesheets pré-renderizados no **Blender 5.3 + Mixamo**.
+
+### Entregas Realizadas
+- **Etapa B — Dois Gols 2.5D (`src/engine/renderer/goalRenderer.ts`):** Projeção ortográfica consistente (`Z_LIFT = 0.62`) para Gol Norte e Gol Sul, postes cilíndricos, estacas traseiras, sombras solares suaves com trama da rede, estufamento localizado no ponto de impacto e z-ordering real da bola.
+- **Etapa C — Gramado HD & Estádio Brasileiro (`src/engine/renderer/stadiumRenderer.ts`):** Bake a `24 px/m`, micro-fibras de grama, desgaste orgânico nas áreas/marcas de pênalti, linhas de cal texturizadas, placas brasileiras com sombra, bancos de reservas 3D em acrílico, fotógrafos com teleobjetiva e arquibancadas nos 4 lados.
+- **Etapas D & D.2 — Pipeline Blender 5.3 + Mixamo (`tools/blender/render_sprites.py`, `tools/blender/render_goalkeeper.py`, `src/engine/renderer/spriteAtlas.ts`):** Spritesheets 3D→2D em 8 direções com máscara RGB para troca dinâmica de uniformes + spritesheet dedicado do goleiro (idle 4f, sidestep lateral 6f sem tremulação com histerese e mergulho 5f).
+
+---
+
 ## [2026-12-07] — Sprint 1.6: Refinamento Visual Autêntico (Padrão NSS 5 PC)
 ### Decisão Criativa
 - Após análise detalhada de 14 screenshots reais do *New Star Soccer 5* PC, abandonamos a estética 8-bit blocão e migramos para a estética autêntica **Classic 2D PC Sports (2010s)**: campo vertical amplo em HD nítido 1:1 + moldura aérea de estádio + Glossy Sports UI.

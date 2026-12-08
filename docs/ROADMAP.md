@@ -59,13 +59,22 @@
 
 ---
 
-## Sprint 2 — Vertical Slice da Partida em Tempo Real *(Próxima)*
+## Sprint 1.7 — Identidade Visual Original 2.5D & Atletas Blender 3D→2D *(Concluída)*
+*Objetivo: abandonar visuais genéricos e "bonecos de brinquedo", trazendo profundidade real aos dois gols, gramado HD detalhado e atletas com anatomia real.*
+- [x] **Etapa A — Norte Estético:** Definição da estética 2D ortográfica semi-realista própria do Futbolazo com câmera aberta
+- [x] **Etapa B — Dois Gols 2.5D (`goalRenderer.ts`):** Projeção ortográfica real para Gol Norte e Gol Sul, estacas traseiras, sombras solares ajustadas, estufamento localizado da rede e z-ordering real da bola
+- [x] **Etapa C — Gramado HD & Estádio Brasileiro (`stadiumRenderer.ts`):** Bake em alta densidade (`24 px/m`), micro-fibras de grama, desgaste orgânico, cal texturizado, concreto, bancos 3D de acrílico, fotógrafos, placas e arquibancadas nos 4 lados
+- [x] **Etapa D & D.2 — Atletas e Goleiro via Blender 5.3 + Mixamo (`render_sprites.py`, `render_goalkeeper.py`, `spriteAtlas.ts`):** Spritesheets 3D→2D com máscara RGB para clubes brasileiros, 8 direções + spritesheet dedicado do goleiro (sidestep lateral sem tremulação + mergulho em 5 frames)
+
+---
+
+## Sprint 2 — Vertical Slice da Partida em Tempo Real *(Em andamento)*
 *Objetivo: jogar uma partida completa controlando apenas o seu atleta.*
-- [ ] IA de companheiros (posicionamento tático, condução, resposta ao pedido de passe)
-- [ ] IA de adversários (marcação, pressão, transição ofensiva e finalização)
-- [ ] Regras da partida (laterais, escanteios, tiros de meta, saída de bola e dois tempos)
-- [ ] HUD da partida (placar, relógio escalado 0–90', stamina, radar/minimapa, indicador de pedido de passe)
-- [ ] Cálculo de Nota da Partida (0.0 a 10.0) baseado em eventos (gols, assistências, passes, finalizações, erros)
+- [x] **2.1 — Base da Partida 11v11:** `MatchEngine` separado da Arena, 22 atletas em formação 4-4-2 com deslocamento por zona, dois goleiros reativos, relógio escalado 0'–90' (2×90s reais), placar, saída de bola, intervalo e botão "Partida Rápida" no menu
+- [ ] **2.2 — IA de companheiros com a bola:** condução, passes e resposta ao pedido de passe (`Espaço`)
+- [ ] **2.3 — IA de adversários:** marcação, pressão, interceptação, transição ofensiva e finalização
+- [ ] **2.4 — Bola parada e regras de campo:** laterais, escanteios e tiros de meta
+- [ ] **2.5 — HUD completo & Nota da Partida (0.0 a 10.0):** eventos (gols, assistências, passes, finalizações, erros) e resumo pós-jogo
 
 ---
 

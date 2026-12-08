@@ -10,6 +10,7 @@ export type GoalkeeperAnimAction =
   | 'dive_left';
 
 export interface GoalkeeperState {
+  side: 'top' | 'bottom';
   x: number;
   y: number;
   vx: number;
@@ -48,13 +49,15 @@ export const GK_CONSTANTS = {
   MAX_SAVE_HEIGHT: 2.35,
 };
 
-export function createGoalkeeper(): GoalkeeperState {
+export function createGoalkeeper(side: 'top' | 'bottom' = 'top'): GoalkeeperState {
+  const isTop = side === 'top';
   return {
+    side,
     x: PITCH.centerX,
-    y: GK_CONSTANTS.BASE_Y,
+    y: isTop ? GK_CONSTANTS.BASE_Y : PITCH.height - GK_CONSTANTS.BASE_Y,
     vx: 0,
     vy: 0,
-    facing: Math.PI / 2,
+    facing: isTop ? Math.PI / 2 : -Math.PI / 2,
     radius: GK_CONSTANTS.RADIUS,
     reach: GK_CONSTANTS.BASE_REACH,
     diving: false,
@@ -103,7 +106,7 @@ export interface GoalkeeperStepResult {
 }
 
 /**
- * IA do goleiro protegendo o gol SUPERIOR (y = 0) no campo vertical:
+ * IA do goleiro protegendo o gol SUPERIOR (y = 0) ou INFERIOR (y = 105) no campo vertical:
  * desloca-se lateralmente no eixo X fechando o ângulo e mergulha em chutes perigosos.
  */
 export function stepGoalkeeper(
@@ -118,9 +121,11 @@ export function stepGoalkeeper(
     gk.saveCooldown = Math.max(0, gk.saveCooldown - dt);
   }
 
-  const goal = PITCH.topGoal;
-  const ballHeadingToGoal =
-    ball.vy < -5.5 && ball.y < PITCH.centerY + 8 && ball.inGoal === null;
+  const isTop = gk.side === 'top';
+  const goal = isTop ? PITCH.topGoal : PITCH.bottomGoal;
+  const ballHeadingToGoal = isTop
+    ? ball.vy < -5.5 && ball.y < PITCH.centerY + 8 && ball.inGoal === null
+    : ball.vy > 5.5 && ball.y > PITCH.centerY - 8 && ball.inGoal === null;
 
   let predictedX = PITCH.centerX;
   let timeToLine = 99;
@@ -130,7 +135,7 @@ export function stepGoalkeeper(
     if (timeToLine > 0 && timeToLine < 1.35) {
       predictedX = ball.x + ball.vx * timeToLine;
       // Leve leitura parcial do efeito — mas curvas fortes enganam o goleiro!
-      predictedX += ball.spin * 1.4 * timeToLine;
+      predictedX += (isTop ? 1 : -1) * ball.spin * 1.4 * timeToLine;
     }
   }
 
@@ -182,11 +187,13 @@ export function stepGoalkeeper(
       Math.min(goal.rightX - 0.65, targetX),
     );
 
-    const distFromGoal = Math.max(0, ball.y - goal.lineY);
-    const targetY =
-      distFromGoal < 18
-        ? Math.min(GK_CONSTANTS.MAX_Y, GK_CONSTANTS.BASE_Y + (18 - distFromGoal) * 0.16)
-        : GK_CONSTANTS.BASE_Y;
+    const distFromGoal = isTop
+      ? Math.max(0, ball.y - goal.lineY)
+      : Math.max(0, goal.lineY - ball.y);
+    const advance = distFromGoal < 18 ? (18 - distFromGoal) * 0.16 : 0;
+    const targetY = isTop
+      ? Math.min(GK_CONSTANTS.MAX_Y, GK_CONSTANTS.BASE_Y + advance)
+      : Math.max(PITCH.height - GK_CONSTANTS.MAX_Y, PITCH.height - GK_CONSTANTS.BASE_Y - advance);
 
     const dx = clampedTargetX - gk.x;
     const dy = targetY - gk.y;
@@ -211,7 +218,14 @@ export function stepGoalkeeper(
 
     gk.x += gk.vx * dt;
     gk.y += gk.vy * dt;
-    gk.y = Math.max(GK_CONSTANTS.MIN_Y, Math.min(GK_CONSTANTS.MAX_Y, gk.y));
+    if (isTop) {
+      gk.y = Math.max(GK_CONSTANTS.MIN_Y, Math.min(GK_CONSTANTS.MAX_Y, gk.y));
+    } else {
+      gk.y = Math.max(
+        PITCH.height - GK_CONSTANTS.MAX_Y,
+        Math.min(PITCH.height - GK_CONSTANTS.MIN_Y, gk.y),
+      );
+    }
     gk.facing = Math.atan2(ball.y - gk.y, ball.x - gk.x);
 
     // Máquina de estados com histerese para sidestep fluido sem efeito fantasma
@@ -252,17 +266,19 @@ export function stepGoalkeeper(
   ) {
     const distToBall = distance(gk, ball);
     const ballSpeed = Math.hypot(ball.vx, ball.vy);
+    const movingTowardGoal = isTop ? ball.vy < 0 : ball.vy > 0;
 
-    if (distToBall <= gk.reach + ball.radius && (ballSpeed > 2.2 || ball.vy < 0)) {
-      // Espalma para baixo / fora da área!
+    if (distToBall <= gk.reach + ball.radius && (ballSpeed > 2.2 || movingTowardGoal)) {
+      // Espalma para longe do gol!
       const deflectDirX = ball.x >= gk.x ? 1 : -1;
       const reboundSpeed = Math.max(6.5, Math.min(16, ballSpeed * 0.46));
+      const outDirY = isTop ? 1 : -1;
 
       ball.vx = deflectDirX * reboundSpeed * 0.58 + ball.vx * 0.2;
-      ball.vy = Math.abs(reboundSpeed * 0.82);
+      ball.vy = outDirY * Math.abs(reboundSpeed * 0.82);
       ball.vz = Math.max(1.8, Math.min(4.2, ball.vz * 0.4 + 2.1));
       ball.spin *= -0.25;
-      ball.y = gk.y + (gk.reach + ball.radius + 0.08);
+      ball.y = gk.y + outDirY * (gk.reach + ball.radius + 0.08);
 
       gk.saveCooldown = 0.35;
       saved = true;

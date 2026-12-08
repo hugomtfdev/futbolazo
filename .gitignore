@@ -13,3 +13,4 @@ dist-ssr
 *.sw?
 coverage/
 tools/blender/mixamo/*.fbx
+tools/blender/__pycache__/

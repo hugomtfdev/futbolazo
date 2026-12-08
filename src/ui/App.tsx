@@ -3,6 +3,7 @@ import { Star } from 'lucide-react';
 import { useGameStore } from '@/store/gameStore';
 import { SERIES_D_PREVIEW_CLUBS } from '@/data/brazilianLeague';
 import { TrainingArenaScreen } from '@/ui/screens/TrainingArenaScreen';
+import { QuickMatchScreen } from '@/ui/screens/QuickMatchScreen';
 import { StadiumFrame, type MenuTabId } from '@/ui/components/StadiumFrame';
 
 const PREVIEW_SKILLS = [
@@ -38,6 +39,10 @@ export function App() {
 
   if (activeScreen === 'sprint1_arena') {
     return <TrainingArenaScreen onExit={() => setActiveScreen('home')} />;
+  }
+
+  if (activeScreen === 'sprint2_match') {
+    return <QuickMatchScreen onExit={() => setActiveScreen('home')} />;
   }
 
   return (
@@ -95,15 +100,24 @@ export function App() {
               </div>
             </div>
 
-            {/* Coluna direita: Ações rápidas (igual print 7) */}
+            {/* Coluna direita: Ações rápidas */}
             <div className="flex flex-col justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setActiveScreen('sprint1_arena')}
-                className="nss-btn nss-btn-active rounded px-3 py-2 text-center text-sm font-black text-[#14532d]"
-              >
-                ▶ Arena de Treino (Sprint 1.6)
-              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveScreen('sprint2_match')}
+                  className="nss-btn nss-btn-active rounded px-2.5 py-2 text-center text-xs font-black text-[#14532d]"
+                >
+                  ▶ Partida Rápida
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveScreen('sprint1_arena')}
+                  className="nss-btn rounded px-2.5 py-2 text-center text-xs font-black text-[#1f2937]"
+                >
+                  Arena de Treino
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => setActiveTab('habilidades')}
@@ -149,9 +163,9 @@ export function App() {
           </div>
 
           <div className="rounded border border-[#475569]/70 bg-[#1e293b]/80 px-3 py-2 text-center text-xs font-semibold text-white">
-            Sprint 1.6 ativa: Campo vertical amplo em HD, gramado xadrez, sprites 8 direções,
-            seta verde direcional e minimapa. Clique em{' '}
-            <span className="font-black text-[#4ade80]">ENTRAR EM CAMPO</span> para testar!
+            Sprint 2.1 ativa: Base da Partida 11v11 (22 atletas em formação 4-4-2, dois goleiros,
+            relógio 0&apos;–90&apos;, placar e saída de bola). Clique em{' '}
+            <span className="font-black text-[#4ade80]">Partida Rápida</span> para testar!
           </div>
         </div>
       )}
