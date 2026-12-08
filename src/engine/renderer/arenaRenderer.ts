@@ -12,6 +12,8 @@ import {
   type WallDummy,
 } from '@/engine/ai/goalkeeper';
 import { type MatchFieldActor } from '@/engine/ai/formations';
+import { type TeamSide } from '@/engine/match/matchRules';
+import { type SetPieceKind } from '@/engine/match/setPieces';
 import { type Vec2 } from '@/engine/physics/vector2';
 import {
   angleToDir8,
@@ -72,6 +74,14 @@ export interface CameraState {
   shakeIntensity: number;
 }
 
+export interface ActiveSetPieceVisual {
+  kind: SetPieceKind;
+  team: TeamSide;
+  spot: Vec2;
+  progress: number;
+  canTriggerEarly: boolean;
+}
+
 export interface ArenaRenderState {
   ball: BallState;
   player: PlayerState;
@@ -91,6 +101,7 @@ export interface ArenaRenderState {
   netImpactTopX?: number;
   netImpactBottomX?: number;
   passRequestTimer?: number;
+  activeSetPiece?: ActiveSetPieceVisual | null;
   celebrationTimer: number;
   particles: Particle[];
   callout: FloatingCallout | null;
@@ -153,6 +164,9 @@ export function renderArena(
 
   // 5. Indicador diegético da bola no chão (halo/estrela sutil estilo NSS 5!)
   drawBallGroundHalo(ctx, state.ball);
+  if (state.activeSetPiece) {
+    drawSetPieceSpotMarker(ctx, state.activeSetPiece, state.time);
+  }
 
   // 6. Seta verde direcional nos pés do jogador + anel de pedido de passe quando ativo
   drawPlayerGreenArrow(ctx, state.player, state.aimWorld);
@@ -316,6 +330,7 @@ function drawCornerFlags(ctx: CanvasRenderingContext2D, time: number): void {
 }
 
 function drawAimPreview(ctx: CanvasRenderingContext2D, state: ArenaRenderState): void {
+  if (state.activeSetPiece) return;
   const { player, ball, aimWorld, curveSetting } = state;
   const distToBall = Math.hypot(player.x - ball.x, player.y - ball.y);
   if (!player.hasBall && distToBall > 1.85) return;
@@ -657,6 +672,63 @@ function drawBallGroundHalo(ctx: CanvasRenderingContext2D, ball: BallState): voi
   }
   ctx.closePath();
   ctx.fill();
+  ctx.restore();
+}
+
+function drawSetPieceSpotMarker(
+  ctx: CanvasRenderingContext2D,
+  setPiece: ActiveSetPieceVisual,
+  time: number,
+): void {
+  const { spot, team, kind, progress } = setPiece;
+  const isHome = team === 'home';
+  const accent = isHome ? '#4ade80' : '#f87171';
+  const pulse = 1 + Math.sin(time * 9) * 0.12;
+
+  ctx.save();
+  ctx.translate(spot.x, spot.y);
+
+  // Halo pulsante no chão
+  ctx.strokeStyle = isHome
+    ? 'rgba(74, 222, 128, 0.55)'
+    : 'rgba(248, 113, 113, 0.55)';
+  ctx.lineWidth = 0.14;
+  ctx.beginPath();
+  ctx.arc(0, 0, 1.35 * pulse, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Arco de contagem regressiva para cobrança automática
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 0.22;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(
+    0,
+    0,
+    1.05,
+    -Math.PI / 2,
+    -Math.PI / 2 + Math.max(0.05, Math.min(1, progress)) * Math.PI * 2,
+  );
+  ctx.stroke();
+
+  // Rótulo diegético compacto
+  const label =
+    kind === 'throw_in'
+      ? 'LATERAL'
+      : kind === 'corner'
+        ? 'ESCANTEIO'
+        : 'TIRO DE META';
+  const labelY = spot.y < 10 ? 2.45 : -2.0;
+
+  ctx.font = '800 0.88px "Barlow Condensed", "Inter", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 0.24;
+  ctx.strokeStyle = 'rgba(10, 15, 22, 0.88)';
+  ctx.strokeText(label, 0, labelY);
+  ctx.fillStyle = accent;
+  ctx.fillText(label, 0, labelY);
+
   ctx.restore();
 }
 

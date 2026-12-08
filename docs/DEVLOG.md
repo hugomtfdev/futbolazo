@@ -4,6 +4,15 @@ Registro cronológico das decisões, entregas e aprendizados da nossa dupla indi
 
 ---
 
+## [2026-12-08] — Sprint 2.4: Bola Parada e Regras de Campo (Laterais, Escanteios e Tiros de Meta)
+### Entregas Realizadas
+- **Regras de saída de bola e bola parada (`src/engine/match/setPieces.ts`, `src/engine/match/matchRules.ts`):** Detecção oficial de saída pelas linhas laterais e de fundo (respeitando regra da bola inteira e ignorando gols), rastreamento do último toque (`lastTouchTeam` incluindo chutes, condução, desarmes, interceptações e defesas dos dois goleiros) e fase `set_piece` com pausa automática do relógio da partida.
+- **Execução tática & controle do usuário (`src/engine/match/matchEngine.ts`):** Posicionamento instantâneo de cobradores (laterais/pontas no lateral e escanteio; goleiro no tiro de meta), formação de ataque/defesa na área em escanteios, respeito à distância regulamentar em cobranças adversárias, movimentação livre do usuário para se desmarcar e cobrança antecipada para o seu pé/corrida ao pressionar `Espaço` ou Clique Esquerdo nas bolas paradas a favor.
+- **Feedback visual & HUD (`src/engine/renderer/arenaRenderer.ts`, `src/ui/screens/QuickMatchScreen.tsx`):** Marcador diegético pulsante no chão com arco de contagem regressiva (`LATERAL`, `ESCANTEIO`, `TIRO DE META`), apito curto, banner de evento e badge contextual ao lado do placar.
+- **Testes:** Cobertura unitária em `tests/match/setPieces.test.ts` e `tests/match/matchRules.test.ts` (laterais, escanteios, tiros de meta, último toque, distância regulamentar e pausa do relógio).
+
+---
+
 ## [2026-12-08] — Sprint 2.3: IA Adversária (Marcação, Desarme, Interceptação & Ataque)
 ### Entregas Realizadas
 - **IA adversária por papel (`src/engine/ai/opponentAi.ts`):** Marcação tática sem enxame (1 marcador pressiona o portador pelo lado do Gol Norte + 1 marcador faz cobertura/fecha linha de passe), desarme com janela de imunidade anti-ping-pong (`tackleImmunityTimer`), interceptação de passes/bolas livres, condução ofensiva rumo ao Gol Sul (`y = 105`), passes progressivos e finalizações nos cantos exigindo defesas do goleiro da casa.

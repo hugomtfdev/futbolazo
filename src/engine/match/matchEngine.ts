@@ -30,12 +30,26 @@ import {
 import { stepOpponentAi } from '@/engine/ai/opponentAi';
 import {
   createMatchRulesState,
+  enterSetPiecePhase,
   registerMatchGoal,
+  resumeFromSetPiece,
   startSecondHalf,
   stepMatchRules,
   type MatchPhase,
   type MatchRulesState,
+  type TeamSide,
 } from '@/engine/match/matchRules';
+import {
+  createSetPieceSetup,
+  detectOutOfBounds,
+  enforceSetPiecePlayerConstraints,
+  executeSetPieceDelivery,
+  SET_PIECE_CONSTANTS,
+  stepSetPieceActors,
+  type OutOfBoundsDecision,
+  type SetPieceKind,
+  type SetPieceState,
+} from '@/engine/match/setPieces';
 import {
   renderArena,
   type CameraState,
@@ -59,6 +73,7 @@ export interface MatchHudSnapshot {
   half: 1 | 2;
   displayMinute: number;
   phase: MatchPhase;
+  setPiece: { kind: SetPieceKind; team: TeamSide } | null;
   stamina: number;
   curveSetting: number;
   ballSpeedKmh: number;
@@ -107,6 +122,9 @@ export class MatchEngine {
   private homeGoalkeeper: GoalkeeperState = createGoalkeeper('bottom');
   private fieldActors: MatchFieldActor[] = createMatchFieldActors();
   private passRequest: PassRequestState = createPassRequestState();
+  private lastTouchTeam: TeamSide | null = 'home';
+  private activeSetPiece: SetPieceState | null = null;
+  private pendingEarlySetPiece = false;
 
   private camera: CameraState = {
     x: PITCH.centerX,
@@ -231,6 +249,9 @@ export class MatchEngine {
     this.homeGoalkeeper = createGoalkeeper('bottom');
     resetActorsToKickoff(this.fieldActors);
     this.passRequest = createPassRequestState();
+    this.activeSetPiece = null;
+    this.pendingEarlySetPiece = false;
+    this.lastTouchTeam = this.rules.kickoffTeam;
 
     this.camera.x = PITCH.centerX;
     this.camera.y = PITCH.centerY - 2;
@@ -293,163 +314,199 @@ export class MatchEngine {
     }
 
     const phase = this.rules.phase;
+    const isSetPiece = phase === 'set_piece' && this.activeSetPiece !== null;
     const canControlPlayer = phase === 'playing';
     const simulateBallAndGks = phase === 'playing' || phase === 'goal_scored';
 
-    // 2. IA de companheiros + IA adversária (posse única coordenada)
-    const opponentInitiallyHasBall = this.fieldActors.some(
-      (a) => a.team === 'away' && a.hasBall,
-    );
-
-    const teammateResult = canControlPlayer
-      ? stepTeammateAi(
-          this.fieldActors,
-          this.player,
-          this.ball,
-          this.passRequest,
-          dt,
-          opponentInitiallyHasBall,
-        )
-      : {
-          activeActorIds: new Set<string>(),
-          carrierId: null,
-          kicked: false,
-          kickPower: 0,
-          kickKind: null,
-          passToUser: false,
-        };
-
-    if (teammateResult.kicked) {
-      this.sound.playKick(teammateResult.kickPower);
-      this.spawnGrassBurst(this.ball.x, this.ball.y, 5);
-    }
-
-    const opponentResult = canControlPlayer
-      ? stepOpponentAi(
-          this.fieldActors,
-          this.player,
-          this.ball,
-          dt,
-          this.pendingUserTackle,
-        )
-      : {
-          activeActorIds: new Set<string>(),
-          carrierId: null,
-          kicked: false,
-          kickPower: 0,
-          kickKind: null,
-          tackledBy: null,
-          intercepted: false,
-        };
-
-    if (opponentResult.kicked) {
-      this.sound.playKick(opponentResult.kickPower);
-      this.spawnGrassBurst(this.ball.x, this.ball.y, 5);
-    }
-    if (opponentResult.tackledBy !== null) {
-      this.sound.playSave(0.55);
-      this.spawnGrassBurst(this.ball.x, this.ball.y, 7);
-      if (opponentResult.tackledBy === 'away' || opponentResult.tackledBy === 'user') {
-        this.triggerShake(0.1, 2.2);
-      }
-    }
-
-    // Recheca posse atual da IA após possíveis desarmes no mesmo passo
-    const aiHasBall = this.fieldActors.some((a) => a.hasBall);
-    const combinedActiveIds = new Set<string>([
-      ...teammateResult.activeActorIds,
-      ...opponentResult.activeActorIds,
-    ]);
-
-    // 3. Controle do atleta do usuário (Centroavante #9)
-    if (canControlPlayer) {
-      const moveX =
-        (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) -
-        (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
-      const moveY =
-        (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0) -
-        (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0);
-
-      const playerResult = stepPlayer(
-        this.player,
-        this.ball,
-        {
-          moveX,
-          moveY,
-          sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
-          aimWorld: this.aimWorld,
-          chargingShot: this.leftMouseDown,
-          releaseShot: this.pendingReleaseShot,
-          quickPass: this.pendingQuickPass,
-          curveSetting: this.curveSetting,
-        },
-        dt,
-        aiHasBall,
+    if (isSetPiece && this.activeSetPiece) {
+      this.stepSetPiecePhase(dt);
+    } else {
+      // 2. IA de companheiros + IA adversária (posse única coordenada)
+      const opponentInitiallyHasBall = this.fieldActors.some(
+        (a) => a.team === 'away' && a.hasBall,
       );
 
-      if (playerResult.kicked) {
-        this.sound.playKick(playerResult.kickPower);
-        this.spawnGrassBurst(this.ball.x, this.ball.y, 6);
-      }
-    } else {
-      // Desacelera suavemente durante kickoff/comemoração/intervalo
-      this.player.vx *= Math.exp(-8 * dt);
-      this.player.vy *= Math.exp(-8 * dt);
-      this.player.isCharging = false;
-      this.player.chargeTime = 0;
-      if (this.player.kickAnimTimer > 0) {
-        this.player.kickAnimTimer = Math.max(0, this.player.kickAnimTimer - dt);
-      }
-      this.passRequest.activeTimer = 0;
-    }
+      const teammateResult = canControlPlayer
+        ? stepTeammateAi(
+            this.fieldActors,
+            this.player,
+            this.ball,
+            this.passRequest,
+            dt,
+            opponentInitiallyHasBall,
+          )
+        : {
+            activeActorIds: new Set<string>(),
+            carrierId: null,
+            kicked: false,
+            kickPower: 0,
+            kickKind: null,
+            passToUser: false,
+          };
 
-    this.pendingReleaseShot = false;
-    this.pendingQuickPass = false;
-    this.pendingUserTackle = false;
+      if (teammateResult.carrierId !== null || teammateResult.kicked) {
+        this.lastTouchTeam = 'home';
+      }
+      if (teammateResult.kicked) {
+        this.sound.playKick(teammateResult.kickPower);
+        this.spawnGrassBurst(this.ball.x, this.ball.y, 5);
+      }
 
-    // 4. Física 2.5D da bola e gols (Norte e Sul) — roda quando a bola está livre
-    if (simulateBallAndGks && !this.player.hasBall && !aiHasBall) {
-      const events = stepBallPhysics(this.ball, dt);
-      for (const evt of events) {
-        if (evt.type === 'bounce') {
-          this.sound.playBounce(evt.intensity);
-        } else if (evt.type === 'post_hit') {
-          this.sound.playPostHit(evt.intensity);
-          this.triggerShake(0.22, 5 * evt.intensity);
-          this.spawnSparks(evt.x, evt.y, '#f8fafc', 12);
-          this.showCallout('NA TRAVE!', 'Quase gol!', '#facc15', 1.2);
-        } else if (evt.type === 'goal') {
-          this.handleGoal(evt.side, evt.speed);
+      const opponentResult = canControlPlayer
+        ? stepOpponentAi(
+            this.fieldActors,
+            this.player,
+            this.ball,
+            dt,
+            this.pendingUserTackle,
+          )
+        : {
+            activeActorIds: new Set<string>(),
+            carrierId: null,
+            kicked: false,
+            kickPower: 0,
+            kickKind: null,
+            tackledBy: null,
+            intercepted: false,
+          };
+
+      if (opponentResult.tackledBy === 'user' || opponentResult.tackledBy === 'home') {
+        this.lastTouchTeam = 'home';
+      } else if (
+        opponentResult.tackledBy === 'away' ||
+        opponentResult.intercepted ||
+        opponentResult.carrierId !== null ||
+        opponentResult.kicked
+      ) {
+        this.lastTouchTeam = 'away';
+      }
+
+      if (opponentResult.kicked) {
+        this.sound.playKick(opponentResult.kickPower);
+        this.spawnGrassBurst(this.ball.x, this.ball.y, 5);
+      }
+      if (opponentResult.tackledBy !== null) {
+        this.sound.playSave(0.55);
+        this.spawnGrassBurst(this.ball.x, this.ball.y, 7);
+        if (opponentResult.tackledBy === 'away' || opponentResult.tackledBy === 'user') {
+          this.triggerShake(0.1, 2.2);
         }
       }
-    }
 
-    // 5. Ambos os goleiros (visitante no Gol Norte + casa no Gol Sul)
-    if (simulateBallAndGks) {
-      const awaySave = stepGoalkeeper(this.awayGoalkeeper, this.ball, dt);
-      const homeSave = stepGoalkeeper(this.homeGoalkeeper, this.ball, dt);
-      if (awaySave.saved || homeSave.saved) {
-        const intensity = Math.max(awaySave.saveIntensity, homeSave.saveIntensity);
-        this.sound.playSave(intensity);
-        this.triggerShake(0.14, 3.5);
-        this.spawnSparks(this.ball.x, this.ball.y, '#38bdf8', 10);
-        this.showCallout('DEFENDEU!', 'Grande defesa do goleiro', '#38bdf8', 1.1);
+      // Recheca posse atual da IA após possíveis desarmes no mesmo passo
+      const aiHasBall = this.fieldActors.some((a) => a.hasBall);
+      const combinedActiveIds = new Set<string>([
+        ...teammateResult.activeActorIds,
+        ...opponentResult.activeActorIds,
+      ]);
+
+      // 3. Controle do atleta do usuário (Centroavante #9)
+      if (canControlPlayer) {
+        const moveX =
+          (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) -
+          (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
+        const moveY =
+          (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0) -
+          (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0);
+
+        const playerResult = stepPlayer(
+          this.player,
+          this.ball,
+          {
+            moveX,
+            moveY,
+            sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
+            aimWorld: this.aimWorld,
+            chargingShot: this.leftMouseDown,
+            releaseShot: this.pendingReleaseShot,
+            quickPass: this.pendingQuickPass,
+            curveSetting: this.curveSetting,
+          },
+          dt,
+          aiHasBall,
+        );
+
+        if (this.player.hasBall || playerResult.kicked) {
+          this.lastTouchTeam = 'home';
+        }
+        if (playerResult.kicked) {
+          this.sound.playKick(playerResult.kickPower);
+          this.spawnGrassBurst(this.ball.x, this.ball.y, 6);
+        }
+      } else {
+        // Desacelera suavemente durante kickoff/comemoração/intervalo
+        this.player.vx *= Math.exp(-8 * dt);
+        this.player.vy *= Math.exp(-8 * dt);
+        this.player.isCharging = false;
+        this.player.chargeTime = 0;
+        if (this.player.kickAnimTimer > 0) {
+          this.player.kickAnimTimer = Math.max(0, this.player.kickAnimTimer - dt);
+        }
+        this.passRequest.activeTimer = 0;
       }
-    }
 
-    // 6. Posicionamento tático em bloco dos demais atletas de linha (4-4-2)
-    if (phase === 'playing' || phase === 'kickoff') {
-      stepFormationActors(
-        this.fieldActors,
-        { x: this.ball.x, y: this.ball.y },
-        dt,
-        phase === 'kickoff',
-        combinedActiveIds,
-      );
-    } else {
-      for (const actor of this.fieldActors) {
-        actor.vx *= Math.exp(-8 * dt);
-        actor.vy *= Math.exp(-8 * dt);
+      this.pendingReleaseShot = false;
+      this.pendingQuickPass = false;
+      this.pendingUserTackle = false;
+
+      // 4. Física 2.5D da bola e gols (Norte e Sul) — roda quando a bola está livre
+      if (simulateBallAndGks && !this.player.hasBall && !aiHasBall) {
+        const events = stepBallPhysics(this.ball, dt);
+        for (const evt of events) {
+          if (evt.type === 'bounce') {
+            this.sound.playBounce(evt.intensity);
+          } else if (evt.type === 'post_hit') {
+            this.sound.playPostHit(evt.intensity);
+            this.triggerShake(0.22, 5 * evt.intensity);
+            this.spawnSparks(evt.x, evt.y, '#f8fafc', 12);
+            this.showCallout('NA TRAVE!', 'Quase gol!', '#facc15', 1.2);
+          } else if (evt.type === 'goal') {
+            this.handleGoal(evt.side, evt.speed);
+          }
+        }
+      }
+
+      // 5. Ambos os goleiros (visitante no Gol Norte + casa no Gol Sul)
+      if (simulateBallAndGks) {
+        const awaySave = stepGoalkeeper(this.awayGoalkeeper, this.ball, dt);
+        const homeSave = stepGoalkeeper(this.homeGoalkeeper, this.ball, dt);
+        if (awaySave.saved) {
+          this.lastTouchTeam = 'away';
+        }
+        if (homeSave.saved) {
+          this.lastTouchTeam = 'home';
+        }
+        if (awaySave.saved || homeSave.saved) {
+          const intensity = Math.max(awaySave.saveIntensity, homeSave.saveIntensity);
+          this.sound.playSave(intensity);
+          this.triggerShake(0.14, 3.5);
+          this.spawnSparks(this.ball.x, this.ball.y, '#38bdf8', 10);
+          this.showCallout('DEFENDEU!', 'Grande defesa do goleiro', '#38bdf8', 1.1);
+        }
+      }
+
+      // 5.5. Regras de campo: saída pelas linhas laterais ou de fundo -> Bola Parada
+      if (this.rules.phase === 'playing' && this.ball.inGoal === null) {
+        const outDecision = detectOutOfBounds(this.ball, this.lastTouchTeam);
+        if (outDecision) {
+          this.startSetPiece(outDecision);
+        }
+      }
+
+      // 6. Posicionamento tático em bloco dos demais atletas de linha (4-4-2)
+      if (this.rules.phase === 'playing' || this.rules.phase === 'kickoff') {
+        stepFormationActors(
+          this.fieldActors,
+          { x: this.ball.x, y: this.ball.y },
+          dt,
+          this.rules.phase === 'kickoff',
+          combinedActiveIds,
+        );
+      } else if (this.rules.phase !== 'set_piece') {
+        for (const actor of this.fieldActors) {
+          actor.vx *= Math.exp(-8 * dt);
+          actor.vy *= Math.exp(-8 * dt);
+        }
       }
     }
 
@@ -469,6 +526,142 @@ export class MatchEngine {
     this.hudEmitTimer += dt;
     if (this.hudEmitTimer >= 0.08) {
       this.hudEmitTimer = 0;
+      this.emitHud();
+    }
+  }
+
+  private startSetPiece(decision: OutOfBoundsDecision): void {
+    if (!enterSetPiecePhase(this.rules)) return;
+
+    this.activeSetPiece = createSetPieceSetup(
+      decision,
+      this.fieldActors,
+      this.player,
+      this.awayGoalkeeper,
+      this.homeGoalkeeper,
+      this.ball,
+    );
+    this.pendingEarlySetPiece = false;
+    this.leftMouseDown = false;
+    this.pendingReleaseShot = false;
+    this.pendingQuickPass = false;
+    this.pendingUserTackle = false;
+    this.passRequest.activeTimer = 0;
+
+    this.sound.playWhistle('short');
+
+    const clubName =
+      decision.team === 'home' ? DEFAULT_HOME_CLUB.name : DEFAULT_AWAY_CLUB.name;
+    const color = decision.team === 'home' ? '#4ade80' : '#f87171';
+
+    if (decision.kind === 'throw_in') {
+      this.showCallout(
+        'LATERAL',
+        decision.team === 'home'
+          ? `${clubName} • Espaço para pedir a bola`
+          : `Posse do ${clubName}`,
+        color,
+        1.1,
+      );
+    } else if (decision.kind === 'corner') {
+      this.showCallout(
+        'ESCANTEIO!',
+        decision.team === 'home'
+          ? `${clubName} • Posicione-se na área (Espaço cobra)`
+          : `${clubName} na bola parada`,
+        decision.team === 'home' ? '#facc15' : '#f87171',
+        1.35,
+      );
+    } else {
+      this.showCallout(
+        'TIRO DE META',
+        decision.team === 'home'
+          ? `Reposição do ${clubName} • Espaço para pedir`
+          : `Reposição do ${clubName}`,
+        color,
+        1.15,
+      );
+    }
+
+    this.emitHud();
+  }
+
+  private stepSetPiecePhase(dt: number): void {
+    const sp = this.activeSetPiece;
+    if (!sp) return;
+
+    sp.elapsed += dt;
+
+    if (this.passRequest.activeTimer > 0) {
+      this.passRequest.activeTimer = Math.max(0, this.passRequest.activeTimer - dt);
+    }
+    if (this.passRequest.cooldown > 0) {
+      this.passRequest.cooldown = Math.max(0, this.passRequest.cooldown - dt);
+    }
+
+    // Mantém a bola parada na marca oficial até o momento da cobrança
+    this.ball.x = sp.spot.x;
+    this.ball.y = sp.spot.y;
+    this.ball.z = sp.kind === 'throw_in' ? 1.1 : 0;
+    this.ball.vx = 0;
+    this.ball.vy = 0;
+    this.ball.vz = 0;
+
+    // Permite ao jogador se desmarcar livremente na área ou na lateral (sem tocar na bola parada)
+    const moveX =
+      (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) -
+      (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
+    const moveY =
+      (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0) -
+      (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0);
+
+    stepPlayer(
+      this.player,
+      this.ball,
+      {
+        moveX,
+        moveY,
+        sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
+        aimWorld: this.aimWorld,
+        chargingShot: false,
+        releaseShot: false,
+        quickPass: false,
+        curveSetting: this.curveSetting,
+      },
+      dt,
+      true,
+    );
+    enforceSetPiecePlayerConstraints(sp, this.player);
+    stepSetPieceActors(sp, this.fieldActors, dt);
+
+    this.pendingReleaseShot = false;
+    this.pendingQuickPass = false;
+    this.pendingUserTackle = false;
+
+    const canEarlyTrigger =
+      sp.team === 'home' && sp.elapsed >= SET_PIECE_CONSTANTS.MIN_EARLY_TRIGGER;
+    const earlyRequested =
+      canEarlyTrigger && (this.pendingEarlySetPiece || this.passRequest.activeTimer > 0);
+
+    if (earlyRequested || sp.elapsed >= sp.duration) {
+      const delivery = executeSetPieceDelivery(
+        sp,
+        this.fieldActors,
+        this.player,
+        this.awayGoalkeeper,
+        this.homeGoalkeeper,
+        this.ball,
+        earlyRequested,
+      );
+      this.lastTouchTeam = delivery.team;
+      this.sound.playKick(delivery.power);
+      if (delivery.kind !== 'throw_in') {
+        this.spawnGrassBurst(this.ball.x, this.ball.y, 7);
+      }
+      this.activeSetPiece = null;
+      this.pendingEarlySetPiece = false;
+      this.passRequest.activeTimer = 0;
+      resumeFromSetPiece(this.rules);
       this.emitHud();
     }
   }
@@ -506,8 +699,12 @@ export class MatchEngine {
   }
 
   private updateCamera(dt: number): void {
-    const targetX = this.player.x * 0.6 + this.ball.x * 0.25 + PITCH.centerX * 0.15;
-    const targetY = this.player.y * 0.62 + this.ball.y * 0.38 - 4.0;
+    const targetX = this.activeSetPiece
+      ? this.player.x * 0.45 + this.ball.x * 0.45 + PITCH.centerX * 0.1
+      : this.player.x * 0.6 + this.ball.x * 0.25 + PITCH.centerX * 0.15;
+    const targetY = this.activeSetPiece
+      ? this.player.y * 0.48 + this.ball.y * 0.52 - 2.0
+      : this.player.y * 0.62 + this.ball.y * 0.38 - 4.0;
 
     const smooth = Math.min(1, 5.4 * dt);
     this.camera.x += (targetX - this.camera.x) * smooth;
@@ -561,6 +758,20 @@ export class MatchEngine {
       netImpactTopX: this.netImpactTopX,
       netImpactBottomX: this.netImpactBottomX,
       passRequestTimer: this.passRequest.activeTimer,
+      activeSetPiece: this.activeSetPiece
+        ? {
+            kind: this.activeSetPiece.kind,
+            team: this.activeSetPiece.team,
+            spot: this.activeSetPiece.spot,
+            progress: Math.min(
+              1,
+              this.activeSetPiece.elapsed / Math.max(0.01, this.activeSetPiece.duration),
+            ),
+            canTriggerEarly:
+              this.activeSetPiece.team === 'home' &&
+              this.activeSetPiece.elapsed >= SET_PIECE_CONSTANTS.MIN_EARLY_TRIGGER,
+          }
+        : null,
       celebrationTimer: this.celebrationTimer,
       particles: this.particles,
       callout: this.callout,
@@ -578,6 +789,9 @@ export class MatchEngine {
       half: this.rules.half,
       displayMinute: this.rules.displayMinute,
       phase: this.rules.phase,
+      setPiece: this.activeSetPiece
+        ? { kind: this.activeSetPiece.kind, team: this.activeSetPiece.team }
+        : null,
       stamina: Math.round(this.player.stamina),
       curveSetting: this.curveSetting,
       ballSpeedKmh: Math.round(speedMs * 3.6),
@@ -696,6 +910,14 @@ export class MatchEngine {
         this.continueSecondHalf();
       } else if (this.rules.phase === 'fulltime') {
         this.restartMatch();
+      } else if (
+        this.rules.phase === 'set_piece' &&
+        this.activeSetPiece?.team === 'home'
+      ) {
+        this.pendingEarlySetPiece = true;
+        if (triggerPassRequest(this.passRequest)) {
+          this.sound.playCallForPass();
+        }
       } else if (this.rules.phase === 'playing' && !this.player.hasBall) {
         if (triggerPassRequest(this.passRequest)) {
           this.sound.playCallForPass();
@@ -717,6 +939,15 @@ export class MatchEngine {
   };
 
   private handleMouseDown = (e: MouseEvent): void => {
+    if (this.rules.phase === 'set_piece') {
+      if (e.button === 0 && this.activeSetPiece?.team === 'home') {
+        this.pendingEarlySetPiece = true;
+        if (triggerPassRequest(this.passRequest)) {
+          this.sound.playCallForPass();
+        }
+      }
+      return;
+    }
     if (this.rules.phase !== 'playing') return;
     if (e.button === 0) {
       const distToBall = Math.hypot(this.player.x - this.ball.x, this.player.y - this.ball.y);

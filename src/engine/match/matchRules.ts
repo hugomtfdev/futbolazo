@@ -1,6 +1,7 @@
 export type MatchPhase =
   | 'kickoff'
   | 'playing'
+  | 'set_piece'
   | 'goal_scored'
   | 'halftime'
   | 'fulltime';
@@ -79,6 +80,25 @@ export function registerMatchGoal(
   state.phase = 'goal_scored';
   state.phaseTimer = MATCH_RULES_CONSTANTS.GOAL_CELEBRATION_SECONDS;
   return scoringTeam;
+}
+
+/**
+ * Entra em estado de bola parada (lateral, escanteio ou tiro de meta),
+ * pausando o relógio da partida até a cobrança ser executada.
+ */
+export function enterSetPiecePhase(state: MatchRulesState): boolean {
+  if (state.phase !== 'playing') return false;
+  state.phase = 'set_piece';
+  return true;
+}
+
+/**
+ * Retoma a partida imediatamente após a execução da bola parada.
+ */
+export function resumeFromSetPiece(state: MatchRulesState): boolean {
+  if (state.phase !== 'set_piece') return false;
+  state.phase = 'playing';
+  return true;
 }
 
 /**

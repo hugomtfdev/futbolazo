@@ -25,6 +25,7 @@ const INITIAL_HUD: MatchHudSnapshot = {
   half: 1,
   displayMinute: 0,
   phase: 'kickoff',
+  setPiece: null,
   stamina: 100,
   curveSetting: 0,
   ballSpeedKmh: 0,
@@ -62,6 +63,21 @@ export function QuickMatchScreen({ onExit }: QuickMatchScreenProps) {
         : `Esq ${curvePercent}%`;
 
   const minuteFormatted = `${String(hud.displayMinute).padStart(2, '0')}'`;
+  const setPieceBadge = hud.setPiece
+    ? {
+        label:
+          hud.setPiece.kind === 'throw_in'
+            ? 'LATERAL'
+            : hud.setPiece.kind === 'corner'
+              ? 'ESCANTEIO'
+              : 'TIRO DE META',
+        shortName:
+          hud.setPiece.team === 'home'
+            ? hud.homeClub.shortName
+            : hud.awayClub.shortName,
+        isHome: hud.setPiece.team === 'home',
+      }
+    : null;
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-[#9e9990] select-none">
@@ -110,11 +126,25 @@ export function QuickMatchScreen({ onExit }: QuickMatchScreenProps) {
             </div>
           </div>
 
-          <div className="hidden items-center gap-2 rounded border border-black/40 bg-[#141a21]/85 px-2.5 py-1 text-xs font-bold text-slate-200 shadow-lg sm:flex">
-            <span className="text-[#facc15]">#9 Centroavante</span>
-            <span className="text-slate-400">•</span>
-            <span>Série D (11v11)</span>
-          </div>
+          {setPieceBadge ? (
+            <div
+              className={`flex items-center gap-1.5 rounded border px-2.5 py-1 text-xs font-extrabold shadow-lg ${
+                setPieceBadge.isHome
+                  ? 'border-[#4ade80]/60 bg-[#142a1b]/92 text-[#4ade80]'
+                  : 'border-[#f87171]/60 bg-[#2a1414]/92 text-[#fca5a5]'
+              }`}
+            >
+              <span>{setPieceBadge.label}</span>
+              <span className="opacity-60">•</span>
+              <span className="text-white">{setPieceBadge.shortName}</span>
+            </div>
+          ) : (
+            <div className="hidden items-center gap-2 rounded border border-black/40 bg-[#141a21]/85 px-2.5 py-1 text-xs font-bold text-slate-200 shadow-lg sm:flex">
+              <span className="text-[#facc15]">#9 Centroavante</span>
+              <span className="text-slate-400">•</span>
+              <span>Série D (11v11)</span>
+            </div>
+          )}
         </div>
 
         <div className="pointer-events-auto flex items-center gap-1.5">

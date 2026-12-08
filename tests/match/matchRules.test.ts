@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   computeDisplayMinute,
   createMatchRulesState,
+  enterSetPiecePhase,
   MATCH_RULES_CONSTANTS,
   registerMatchGoal,
+  resumeFromSetPiece,
   startSecondHalf,
   stepMatchRules,
 } from '@/engine/match/matchRules';
@@ -78,5 +80,25 @@ describe('match clock, score, and phase state machine (Sprint 2.1)', () => {
     expect(scorer2).toBe('away');
     expect(rules.awayScore).toBe(1);
     expect(rules.kickoffTeam).toBe('home');
+  });
+
+  it('pauses the match clock during set_piece and resumes cleanly', () => {
+    const rules = createMatchRulesState();
+    stepMatchRules(rules, MATCH_RULES_CONSTANTS.KICKOFF_HOLD_SECONDS + 0.05);
+    stepMatchRules(rules, 10);
+    const elapsedBefore = rules.halfElapsedSeconds;
+
+    expect(enterSetPiecePhase(rules)).toBe(true);
+    expect(rules.phase).toBe('set_piece');
+
+    // Relógio não avança durante a preparação da bola parada
+    stepMatchRules(rules, 3.5);
+    expect(rules.halfElapsedSeconds).toBe(elapsedBefore);
+
+    expect(resumeFromSetPiece(rules)).toBe(true);
+    expect(rules.phase).toBe('playing');
+
+    stepMatchRules(rules, 2);
+    expect(rules.halfElapsedSeconds).toBeCloseTo(elapsedBefore + 2, 3);
   });
 });
