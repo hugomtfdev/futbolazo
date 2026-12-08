@@ -4,6 +4,14 @@ Registro cronológico das decisões, entregas e aprendizados da nossa dupla indi
 
 ---
 
+## [2026-12-08] — Sprint 2.3: IA Adversária (Marcação, Desarme, Interceptação & Ataque)
+### Entregas Realizadas
+- **IA adversária por papel (`src/engine/ai/opponentAi.ts`):** Marcação tática sem enxame (1 marcador pressiona o portador pelo lado do Gol Norte + 1 marcador faz cobertura/fecha linha de passe), desarme com janela de imunidade anti-ping-pong (`tackleImmunityTimer`), interceptação de passes/bolas livres, condução ofensiva rumo ao Gol Sul (`y = 105`), passes progressivos e finalizações nos cantos exigindo defesas do goleiro da casa.
+- **Disputa bidirecional & feedback (`src/engine/match/matchEngine.ts`, `src/engine/renderer/arenaRenderer.ts`, `src/ui/screens/QuickMatchScreen.tsx`):** Usuário pode dar bote defensivo com **Clique Direito** sem a bola (além de 1 companheiro pressionar o portador adversário); anel de posse vermelho sob o adversário portador e dourado sob companheiros.
+- **Testes:** Cobertura unitária em `tests/match/opponentAi.test.ts` (pressão limitada a 2 marcadores, desarme adversário, bote ativo do usuário, interceptação e chute no Gol Sul).
+
+---
+
 ## [2026-12-08] — Sprint 2.2: IA de Companheiros com a Bola & Pedido de Passe
 ### Entregas Realizadas
 - **IA de companheiros (`src/engine/ai/teammateAi.ts`):** Companheiros mais próximos buscam e dominam bolas livres (respeitando prioridade do usuário quando próximo da bola), conduzem rumo ao ataque Norte, trocam passes progressivos automáticos, finalizam na entrada da área e respondem imediatamente ao pedido de passe com **passe na corrida (*lead pass*)** e elevação proporcional em lançamentos longos.

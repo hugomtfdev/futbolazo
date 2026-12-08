@@ -234,6 +234,7 @@ export function stepTeammateAi(
   ball: BallState,
   passRequest: PassRequestState,
   dt: number,
+  opponentHasBall = false,
 ): TeammateAiStepResult {
   const activeActorIds = new Set<string>();
   let kicked = false;
@@ -249,7 +250,7 @@ export function stepTeammateAi(
     passRequest.cooldown = Math.max(0, passRequest.cooldown - dt);
   }
 
-  // Atualiza cooldowns e animações de chute de todos os atletas IA
+  // Atualiza cooldowns, imunidade de bote e animações de chute de todos os atletas IA
   for (const actor of actors) {
     if (actor.kickCooldown > 0) {
       actor.kickCooldown = Math.max(0, actor.kickCooldown - dt);
@@ -257,12 +258,15 @@ export function stepTeammateAi(
     if (actor.kickAnimTimer > 0) {
       actor.kickAnimTimer = Math.max(0, actor.kickAnimTimer - dt);
     }
+    if (actor.tackleImmunityTimer > 0) {
+      actor.tackleImmunityTimer = Math.max(0, actor.tackleImmunityTimer - dt);
+    }
   }
 
   const homeActors = actors.filter((a) => a.team === 'home');
 
-  // Se o usuário já está com a bola ou a bola entrou no gol, nenhum companheiro segura a bola
-  if (player.hasBall || ball.inGoal !== null) {
+  // Se o usuário, um adversário está com a bola ou a bola entrou no gol, nenhum companheiro segura a bola
+  if (player.hasBall || opponentHasBall || ball.inGoal !== null) {
     for (const actor of homeActors) {
       actor.hasBall = false;
       actor.holdBallTimer = 0;
@@ -335,6 +339,7 @@ export function stepTeammateAi(
         ) {
           chaser.hasBall = true;
           chaser.holdBallTimer = 0;
+          chaser.tackleImmunityTimer = 0.45;
           carrier = chaser;
         }
       }

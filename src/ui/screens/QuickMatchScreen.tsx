@@ -297,7 +297,7 @@ export function QuickMatchScreen({ onExit }: QuickMatchScreenProps) {
           <span className="font-extrabold text-white">WASD</span> Mover ·{' '}
           <span className="font-extrabold text-white">Shift</span> Sprint ·{' '}
           <span className="font-extrabold text-[#4ade80]">Espaço / Esq.</span> Pedir Passe ou Chute ·{' '}
-          <span className="font-extrabold text-[#38bdf8]">Botão Dir.</span> Passe ·{' '}
+          <span className="font-extrabold text-[#38bdf8]">Botão Dir.</span> Passe / Bote ·{' '}
           <span className="font-extrabold text-[#facc15]">Q / E / Scroll</span> Curva
         </div>
       </div>

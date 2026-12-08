@@ -521,8 +521,11 @@ function drawMatchFieldActor(
 ): void {
   if (actor.hasBall) {
     ctx.save();
-    ctx.strokeStyle = 'rgba(250, 204, 21, 0.72)';
-    ctx.lineWidth = 0.1;
+    ctx.strokeStyle =
+      actor.team === 'home'
+        ? 'rgba(250, 204, 21, 0.75)'
+        : 'rgba(239, 68, 68, 0.82)';
+    ctx.lineWidth = 0.11;
     ctx.beginPath();
     ctx.arc(actor.x, actor.y + 0.08, 0.85, 0, Math.PI * 2);
     ctx.stroke();

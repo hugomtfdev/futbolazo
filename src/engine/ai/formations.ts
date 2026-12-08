@@ -37,6 +37,7 @@ export interface MatchFieldActor {
   kickCooldown: number;
   kickAnimTimer: number;
   holdBallTimer: number;
+  tackleImmunityTimer: number;
 }
 
 interface FormationSlot {
@@ -114,6 +115,7 @@ function createActorFromSlot(team: TeamSide, slot: FormationSlot): MatchFieldAct
     kickCooldown: 0,
     kickAnimTimer: 0,
     holdBallTimer: 0,
+    tackleImmunityTimer: 0,
   };
 }
 
@@ -140,6 +142,7 @@ export function resetActorsToKickoff(actors: MatchFieldActor[]): void {
     actor.kickCooldown = 0;
     actor.kickAnimTimer = 0;
     actor.holdBallTimer = 0;
+    actor.tackleImmunityTimer = 0;
   }
 }
 

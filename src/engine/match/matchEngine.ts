@@ -27,6 +27,7 @@ import {
   triggerPassRequest,
   type PassRequestState,
 } from '@/engine/ai/teammateAi';
+import { stepOpponentAi } from '@/engine/ai/opponentAi';
 import {
   createMatchRulesState,
   registerMatchGoal,
@@ -130,6 +131,7 @@ export class MatchEngine {
   private leftMouseDown = false;
   private pendingReleaseShot = false;
   private pendingQuickPass = false;
+  private pendingUserTackle = false;
   private curveSetting = 0;
 
   constructor(
@@ -294,9 +296,20 @@ export class MatchEngine {
     const canControlPlayer = phase === 'playing';
     const simulateBallAndGks = phase === 'playing' || phase === 'goal_scored';
 
-    // 2. IA de companheiros com a bola (domínio, condução, passe na corrida e resposta ao pedido de passe)
+    // 2. IA de companheiros + IA adversária (posse única coordenada)
+    const opponentInitiallyHasBall = this.fieldActors.some(
+      (a) => a.team === 'away' && a.hasBall,
+    );
+
     const teammateResult = canControlPlayer
-      ? stepTeammateAi(this.fieldActors, this.player, this.ball, this.passRequest, dt)
+      ? stepTeammateAi(
+          this.fieldActors,
+          this.player,
+          this.ball,
+          this.passRequest,
+          dt,
+          opponentInitiallyHasBall,
+        )
       : {
           activeActorIds: new Set<string>(),
           carrierId: null,
@@ -311,7 +324,42 @@ export class MatchEngine {
       this.spawnGrassBurst(this.ball.x, this.ball.y, 5);
     }
 
-    const teammateHasBall = teammateResult.carrierId !== null;
+    const opponentResult = canControlPlayer
+      ? stepOpponentAi(
+          this.fieldActors,
+          this.player,
+          this.ball,
+          dt,
+          this.pendingUserTackle,
+        )
+      : {
+          activeActorIds: new Set<string>(),
+          carrierId: null,
+          kicked: false,
+          kickPower: 0,
+          kickKind: null,
+          tackledBy: null,
+          intercepted: false,
+        };
+
+    if (opponentResult.kicked) {
+      this.sound.playKick(opponentResult.kickPower);
+      this.spawnGrassBurst(this.ball.x, this.ball.y, 5);
+    }
+    if (opponentResult.tackledBy !== null) {
+      this.sound.playSave(0.55);
+      this.spawnGrassBurst(this.ball.x, this.ball.y, 7);
+      if (opponentResult.tackledBy === 'away' || opponentResult.tackledBy === 'user') {
+        this.triggerShake(0.1, 2.2);
+      }
+    }
+
+    // Recheca posse atual da IA após possíveis desarmes no mesmo passo
+    const aiHasBall = this.fieldActors.some((a) => a.hasBall);
+    const combinedActiveIds = new Set<string>([
+      ...teammateResult.activeActorIds,
+      ...opponentResult.activeActorIds,
+    ]);
 
     // 3. Controle do atleta do usuário (Centroavante #9)
     if (canControlPlayer) {
@@ -336,7 +384,7 @@ export class MatchEngine {
           curveSetting: this.curveSetting,
         },
         dt,
-        teammateHasBall,
+        aiHasBall,
       );
 
       if (playerResult.kicked) {
@@ -357,9 +405,10 @@ export class MatchEngine {
 
     this.pendingReleaseShot = false;
     this.pendingQuickPass = false;
+    this.pendingUserTackle = false;
 
     // 4. Física 2.5D da bola e gols (Norte e Sul) — roda quando a bola está livre
-    if (simulateBallAndGks && !this.player.hasBall && !teammateHasBall) {
+    if (simulateBallAndGks && !this.player.hasBall && !aiHasBall) {
       const events = stepBallPhysics(this.ball, dt);
       for (const evt of events) {
         if (evt.type === 'bounce') {
@@ -395,7 +444,7 @@ export class MatchEngine {
         { x: this.ball.x, y: this.ball.y },
         dt,
         phase === 'kickoff',
-        teammateResult.activeActorIds,
+        combinedActiveIds,
       );
     } else {
       for (const actor of this.fieldActors) {
@@ -679,6 +728,9 @@ export class MatchEngine {
       }
       this.leftMouseDown = true;
     } else if (e.button === 2) {
+      if (!this.player.hasBall) {
+        this.pendingUserTackle = true;
+      }
       this.pendingQuickPass = true;
     }
   };
