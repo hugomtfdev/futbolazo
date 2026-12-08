@@ -51,6 +51,14 @@ import {
   type SetPieceState,
 } from '@/engine/match/setPieces';
 import {
+  classifyUserKick,
+  createPlayerMatchStats,
+  recordPlayerMatchEvent,
+  snapshotPlayerMatchStats,
+  type MatchStatEventKind,
+  type PlayerMatchStats,
+} from '@/engine/match/matchRating';
+import {
   renderArena,
   type CameraState,
   type FloatingCallout,
@@ -74,6 +82,7 @@ export interface MatchHudSnapshot {
   displayMinute: number;
   phase: MatchPhase;
   setPiece: { kind: SetPieceKind; team: TeamSide } | null;
+  stats: PlayerMatchStats;
   stamina: number;
   curveSetting: number;
   ballSpeedKmh: number;
@@ -123,8 +132,13 @@ export class MatchEngine {
   private fieldActors: MatchFieldActor[] = createMatchFieldActors();
   private passRequest: PassRequestState = createPassRequestState();
   private lastTouchTeam: TeamSide | null = 'home';
+  private lastTouchActor: 'user' | 'home_ai' | 'away_ai' | 'home_gk' | 'away_gk' | null = null;
   private activeSetPiece: SetPieceState | null = null;
   private pendingEarlySetPiece = false;
+  private playerStats: PlayerMatchStats = createPlayerMatchStats();
+  private pendingUserAction: { kind: 'pass' | 'shot'; age: number } | null = null;
+  private userAssistWindow: { timer: number } | null = null;
+  private userInterceptCooldown = 0;
 
   private camera: CameraState = {
     x: PITCH.centerX,
@@ -200,6 +214,7 @@ export class MatchEngine {
 
   public restartMatch(): void {
     this.rules = createMatchRulesState();
+    this.playerStats = createPlayerMatchStats();
     this.particles = [];
     this.netRippleTop = 0;
     this.netRippleBottom = 0;
@@ -252,6 +267,10 @@ export class MatchEngine {
     this.activeSetPiece = null;
     this.pendingEarlySetPiece = false;
     this.lastTouchTeam = this.rules.kickoffTeam;
+    this.lastTouchActor = null;
+    this.pendingUserAction = null;
+    this.userAssistWindow = null;
+    this.userInterceptCooldown = 0;
 
     this.camera.x = PITCH.centerX;
     this.camera.y = PITCH.centerY - 2;
@@ -321,6 +340,27 @@ export class MatchEngine {
     if (isSetPiece && this.activeSetPiece) {
       this.stepSetPiecePhase(dt);
     } else {
+      if (this.userInterceptCooldown > 0) {
+        this.userInterceptCooldown = Math.max(0, this.userInterceptCooldown - dt);
+      }
+      if (this.userAssistWindow) {
+        this.userAssistWindow.timer -= dt;
+        if (this.userAssistWindow.timer <= 0) {
+          this.userAssistWindow = null;
+        }
+      }
+      if (canControlPlayer && this.pendingUserAction) {
+        this.pendingUserAction.age += dt;
+        if (this.pendingUserAction.age >= 3.6) {
+          if (this.pendingUserAction.kind === 'pass') {
+            this.recordStat('pass_missed');
+          }
+          this.pendingUserAction = null;
+        }
+      }
+
+      const wasUserCarrying = this.player.hasBall;
+
       // 2. IA de companheiros + IA adversária (posse única coordenada)
       const opponentInitiallyHasBall = this.fieldActors.some(
         (a) => a.team === 'away' && a.hasBall,
@@ -345,7 +385,15 @@ export class MatchEngine {
           };
 
       if (teammateResult.carrierId !== null || teammateResult.kicked) {
+        if (this.pendingUserAction) {
+          if (this.pendingUserAction.kind === 'pass') {
+            this.recordStat('pass_completed');
+            this.userAssistWindow = { timer: 6.5 };
+          }
+          this.pendingUserAction = null;
+        }
         this.lastTouchTeam = 'home';
+        this.lastTouchActor = 'home_ai';
       }
       if (teammateResult.kicked) {
         this.sound.playKick(teammateResult.kickPower);
@@ -370,15 +418,40 @@ export class MatchEngine {
             intercepted: false,
           };
 
-      if (opponentResult.tackledBy === 'user' || opponentResult.tackledBy === 'home') {
+      if (opponentResult.tackledBy === 'user') {
+        this.recordStat('tackle_won');
+        this.userInterceptCooldown = 0.65;
+        this.pendingUserAction = null;
+        this.userAssistWindow = null;
         this.lastTouchTeam = 'home';
+        this.lastTouchActor = 'user';
+      } else if (opponentResult.tackledBy === 'home') {
+        this.pendingUserAction = null;
+        this.userAssistWindow = null;
+        this.lastTouchTeam = 'home';
+        this.lastTouchActor = 'home_ai';
+      } else if (opponentResult.tackledBy === 'away') {
+        if (wasUserCarrying && !this.player.hasBall) {
+          this.recordStat('possession_lost');
+        }
+        this.pendingUserAction = null;
+        this.userAssistWindow = null;
+        this.lastTouchTeam = 'away';
+        this.lastTouchActor = 'away_ai';
       } else if (
-        opponentResult.tackledBy === 'away' ||
         opponentResult.intercepted ||
         opponentResult.carrierId !== null ||
         opponentResult.kicked
       ) {
+        if (this.pendingUserAction) {
+          if (this.pendingUserAction.kind === 'pass') {
+            this.recordStat('pass_missed');
+          }
+          this.pendingUserAction = null;
+        }
+        this.userAssistWindow = null;
         this.lastTouchTeam = 'away';
+        this.lastTouchActor = 'away_ai';
       }
 
       if (opponentResult.kicked) {
@@ -426,10 +499,33 @@ export class MatchEngine {
           aiHasBall,
         );
 
-        if (this.player.hasBall || playerResult.kicked) {
+        if (!wasUserCarrying && this.player.hasBall) {
+          if (
+            this.lastTouchActor === 'away_ai' &&
+            this.userInterceptCooldown <= 0
+          ) {
+            this.recordStat('interception');
+            this.userInterceptCooldown = 0.65;
+          }
+          this.pendingUserAction = null;
           this.lastTouchTeam = 'home';
+          this.lastTouchActor = 'user';
+        } else if (this.player.hasBall) {
+          this.lastTouchTeam = 'home';
+          this.lastTouchActor = 'user';
         }
-        if (playerResult.kicked) {
+
+        if (playerResult.kicked && playerResult.kickKind) {
+          const actionKind = classifyUserKick(
+            playerResult.kickKind,
+            this.ball.x,
+            this.ball.y,
+            this.ball.vx,
+            this.ball.vy,
+          );
+          this.pendingUserAction = { kind: actionKind, age: 0 };
+          this.lastTouchTeam = 'home';
+          this.lastTouchActor = 'user';
           this.sound.playKick(playerResult.kickPower);
           this.spawnGrassBurst(this.ball.x, this.ball.y, 6);
         }
@@ -456,6 +552,10 @@ export class MatchEngine {
           if (evt.type === 'bounce') {
             this.sound.playBounce(evt.intensity);
           } else if (evt.type === 'post_hit') {
+            if (evt.y < 5 && this.pendingUserAction?.kind === 'shot') {
+              this.recordStat('shot_on_target', 'Bola na trave');
+              this.pendingUserAction = null;
+            }
             this.sound.playPostHit(evt.intensity);
             this.triggerShake(0.22, 5 * evt.intensity);
             this.spawnSparks(evt.x, evt.y, '#f8fafc', 12);
@@ -471,10 +571,18 @@ export class MatchEngine {
         const awaySave = stepGoalkeeper(this.awayGoalkeeper, this.ball, dt);
         const homeSave = stepGoalkeeper(this.homeGoalkeeper, this.ball, dt);
         if (awaySave.saved) {
+          if (this.pendingUserAction?.kind === 'shot') {
+            this.recordStat('shot_on_target');
+            this.pendingUserAction = null;
+          }
           this.lastTouchTeam = 'away';
+          this.lastTouchActor = 'away_gk';
+          this.userAssistWindow = null;
         }
         if (homeSave.saved) {
           this.lastTouchTeam = 'home';
+          this.lastTouchActor = 'home_gk';
+          this.userAssistWindow = null;
         }
         if (awaySave.saved || homeSave.saved) {
           const intensity = Math.max(awaySave.saveIntensity, homeSave.saveIntensity);
@@ -530,8 +638,29 @@ export class MatchEngine {
     }
   }
 
+  private recordStat(kind: MatchStatEventKind, customLabel?: string): void {
+    recordPlayerMatchEvent(
+      this.playerStats,
+      kind,
+      this.rules.displayMinute,
+      customLabel,
+    );
+    this.emitHud();
+  }
+
   private startSetPiece(decision: OutOfBoundsDecision): void {
     if (!enterSetPiecePhase(this.rules)) return;
+
+    // Resolve ação pendente do usuário que saiu pela linha lateral ou de fundo
+    if (this.pendingUserAction) {
+      if (this.pendingUserAction.kind === 'shot') {
+        this.recordStat('shot_off_target');
+      } else {
+        this.recordStat('pass_missed');
+      }
+      this.pendingUserAction = null;
+    }
+    this.userAssistWindow = null;
 
     this.activeSetPiece = createSetPieceSetup(
       decision,
@@ -654,6 +783,14 @@ export class MatchEngine {
         earlyRequested,
       );
       this.lastTouchTeam = delivery.team;
+      this.lastTouchActor =
+        delivery.team === 'home'
+          ? sp.takerIsGoalkeeper
+            ? 'home_gk'
+            : 'home_ai'
+          : sp.takerIsGoalkeeper
+            ? 'away_gk'
+            : 'away_ai';
       this.sound.playKick(delivery.power);
       if (delivery.kind !== 'throw_in') {
         this.spawnGrassBurst(this.ball.x, this.ball.y, 7);
@@ -669,6 +806,23 @@ export class MatchEngine {
   private handleGoal(netSide: 'top' | 'bottom', speed: number): void {
     const scoringTeam = registerMatchGoal(this.rules, netSide);
     if (!scoringTeam) return;
+
+    if (scoringTeam === 'home') {
+      if (
+        this.lastTouchActor === 'user' ||
+        this.pendingUserAction?.kind === 'shot'
+      ) {
+        this.recordStat('goal');
+      } else if (
+        this.lastTouchActor === 'home_ai' &&
+        this.userAssistWindow &&
+        this.userAssistWindow.timer > 0
+      ) {
+        this.recordStat('assist');
+      }
+    }
+    this.pendingUserAction = null;
+    this.userAssistWindow = null;
 
     this.sound.playGoal();
     this.celebrationTimer = 2.2;
@@ -792,6 +946,7 @@ export class MatchEngine {
       setPiece: this.activeSetPiece
         ? { kind: this.activeSetPiece.kind, team: this.activeSetPiece.team }
         : null,
+      stats: snapshotPlayerMatchStats(this.playerStats),
       stamina: Math.round(this.player.stamina),
       curveSetting: this.curveSetting,
       ballSpeedKmh: Math.round(speedMs * 3.6),

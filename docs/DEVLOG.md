@@ -4,6 +4,18 @@ Registro cronológico das decisões, entregas e aprendizados da nossa dupla indi
 
 ---
 
+## [2026-12-08] — Sprint 2.5: HUD Completo, Nota da Partida (0.0 a 10.0) & Resumo Pós-Jogo
+### Entregas Realizadas
+- **Motor puro de nota e estatísticas (`src/engine/match/matchRating.ts`):** Cálculo em tempo real da nota (`0.0` a `10.0`, iniciando em `6.0`) calibrado por `docs/BALANCE.md` — recompensando gols (`+1.20`), assistências (`+0.80`), chutes no gol/trave (`+0.25`), passes certos (`+0.08`) e desarmes/interceptações (`+0.25`), e descontando passes errados (`-0.10`), chutes para fora (`-0.15`) e perdas de posse (`-0.15`) — com veredito de desempenho e classificação inteligente entre finalização ao gol e passe longo.
+- **Atribuição de eventos no motor (`src/engine/match/matchEngine.ts`):** Rastreamento do último toque por ator (`user`, `home_ai`, `away_ai`, `home_gk`, `away_gk`), janela de assistência de `6.5s` após passe completado para companheiro, detecção de finalizações defendidas/na trave/para fora, passes certos/interceptados e botes/interceptações sem contagem duplicada.
+- **HUD completo & Resumo Pós-Jogo (`src/ui/screens/QuickMatchScreen.tsx`):** Nota ao vivo e mini-contadores (`G`, `A`, `FIN`, `PAS`, `DES`) ao lado do placar TV, feed dinâmico das últimas ações com variação de nota no canto superior direito, barra compacta de fôlego no rodapé, resumo parcial no Intervalo (45') e painel completo de Fim de Jogo (90') com resultado, barra de nota, veredito, estatísticas individuais com `%` de passe e registro cronológico dos eventos.
+- **Testes:** Cobertura unitária em `tests/match/matchRating.test.ts` (deltas positivos/negativos, clamping `0.0–10.0`, snapshots isolados, precisão de passes e classificação de chute vs passe).
+
+### Marco Concluído
+- **Sprint 2 (Vertical Slice da Partida 11v11 em Tempo Real) 100% concluída!** Próxima etapa: iniciar **Sprint 3 — Loop de Carreira & Liga Brasileira Fictícia** (fatiada em entregas testáveis).
+
+---
+
 ## [2026-12-08] — Sprint 2.4: Bola Parada e Regras de Campo (Laterais, Escanteios e Tiros de Meta)
 ### Entregas Realizadas
 - **Regras de saída de bola e bola parada (`src/engine/match/setPieces.ts`, `src/engine/match/matchRules.ts`):** Detecção oficial de saída pelas linhas laterais e de fundo (respeitando regra da bola inteira e ignorando gols), rastreamento do último toque (`lastTouchTeam` incluindo chutes, condução, desarmes, interceptações e defesas dos dois goleiros) e fase `set_piece` com pausa automática do relógio da partida.

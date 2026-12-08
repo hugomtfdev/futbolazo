@@ -68,13 +68,13 @@
 
 ---
 
-## Sprint 2 — Vertical Slice da Partida em Tempo Real *(Em andamento)*
+## Sprint 2 — Vertical Slice da Partida em Tempo Real *(Concluída)*
 *Objetivo: jogar uma partida completa controlando apenas o seu atleta.*
 - [x] **2.1 — Base da Partida 11v11:** `MatchEngine` separado da Arena, 22 atletas em formação 4-4-2 com deslocamento por zona, dois goleiros reativos, relógio escalado 0'–90' (2×90s reais), placar, saída de bola, intervalo e botão "Partida Rápida" no menu
 - [x] **2.2 — IA de companheiros com a bola:** domínio de bola livre, condução ao ataque, passes progressivos/chute e resposta ao pedido de passe (`Espaço` / Clique Esq. sem bola) com passe na corrida (*lead pass*) e anel diegético `PASSE!`
 - [x] **2.3 — IA de adversários:** marcação por papel (1 pressão + 1 cobertura sem enxame), desarme justo, bote defensivo do usuário, interceptação de passes, transição ofensiva e finalização no Gol Sul
 - [x] **2.4 — Bola parada e regras de campo:** laterais, escanteios e tiros de meta
-- [ ] **2.5 — HUD completo & Nota da Partida (0.0 a 10.0):** eventos (gols, assistências, passes, finalizações, erros) e resumo pós-jogo
+- [x] **2.5 — HUD completo & Nota da Partida (0.0 a 10.0):** eventos (gols, assistências, passes, finalizações, erros) e resumo pós-jogo
 
 ---
 
