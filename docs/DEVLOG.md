@@ -4,6 +4,14 @@ Registro cronológico das decisões, entregas e aprendizados da nossa dupla indi
 
 ---
 
+## [2026-12-08] — Sprint 2.2: IA de Companheiros com a Bola & Pedido de Passe
+### Entregas Realizadas
+- **IA de companheiros (`src/engine/ai/teammateAi.ts`):** Companheiros mais próximos buscam e dominam bolas livres (respeitando prioridade do usuário quando próximo da bola), conduzem rumo ao ataque Norte, trocam passes progressivos automáticos, finalizam na entrada da área e respondem imediatamente ao pedido de passe com **passe na corrida (*lead pass*)** e elevação proporcional em lançamentos longos.
+- **Pedido de passe & feedback diegético (`src/engine/match/matchEngine.ts`, `src/engine/renderer/arenaRenderer.ts`, `src/audio/soundEngine.ts`):** Pressionar `Espaço` (ou Clique Esquerdo sem a bola) dispara anel verde pulsante + rótulo `PASSE!` nos pés do jogador, som sutil de chamada, trava de domínio sobre companheiro portador (`blockBallControl` em `player.ts`) e animação 3D→2D de chute nos companheiros ao passar.
+- **Testes:** Cobertura unitária em `tests/match/teammateAi.test.ts` (lead pass, perseguição/condução, prioridade do usuário, resposta ao pedido e finalização).
+
+---
+
 ## [2026-12-08] — Sprint 2.1: Base da Partida em Tempo Real (11v11)
 ### Entregas Realizadas
 - **Regras puras da partida (`src/engine/match/matchRules.ts`):** Relógio escalado de 2 tempos de 90s reais (`0'–45'` e `45'–90'`), placar, saída de bola (`kickoff`), comemoração de gol com reposição automática ao centro, intervalo (`halftime`) e fim de jogo (`fulltime`).

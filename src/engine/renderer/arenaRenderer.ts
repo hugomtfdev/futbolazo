@@ -90,6 +90,7 @@ export interface ArenaRenderState {
   netRippleBottom: number;
   netImpactTopX?: number;
   netImpactBottomX?: number;
+  passRequestTimer?: number;
   celebrationTimer: number;
   particles: Particle[];
   callout: FloatingCallout | null;
@@ -153,8 +154,11 @@ export function renderArena(
   // 5. Indicador diegético da bola no chão (halo/estrela sutil estilo NSS 5!)
   drawBallGroundHalo(ctx, state.ball);
 
-  // 6. Seta verde direcional nos pés do jogador (assinatura visual do NSS 5!)
+  // 6. Seta verde direcional nos pés do jogador + anel de pedido de passe quando ativo
   drawPlayerGreenArrow(ctx, state.player, state.aimWorld);
+  if (state.passRequestTimer && state.passRequestTimer > 0) {
+    drawPassRequestRing(ctx, state.player, state.passRequestTimer);
+  }
 
   // 7. Entidades ordenadas por profundidade Y (3/4 top-down)
   const ballOverGoalRoof =
@@ -481,15 +485,57 @@ function drawWallDummy(ctx: CanvasRenderingContext2D, dummy: WallDummy): void {
   drawAthleteSprite(ctx, KIT_WALL_DEFENDER, 'S', 'idle', 0, dummy.x, dummy.y, 0.98);
 }
 
+function drawPassRequestRing(
+  ctx: CanvasRenderingContext2D,
+  player: PlayerState,
+  timer: number,
+): void {
+  const maxDur = 0.85;
+  const progress = 1 - Math.max(0, Math.min(1, timer / maxDur));
+  const radius = 0.9 + progress * 1.55;
+  const alpha = Math.max(0, 1 - progress);
+
+  ctx.save();
+  // Onda verde expansiva nos pés do atleta
+  ctx.strokeStyle = `rgba(37, 230, 30, ${alpha * 0.92})`;
+  ctx.lineWidth = 0.14;
+  ctx.beginPath();
+  ctx.arc(player.x, player.y + 0.1, radius, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Rótulo diegético limpo "PASSE!"
+  ctx.font = '900 1.05px "Barlow Condensed", "Arial Narrow", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = `rgba(10, 24, 10, ${Math.min(1, alpha * 1.2) * 0.85})`;
+  ctx.fillText('PASSE!', player.x + 0.07, player.y + 1.55 + 0.07);
+  ctx.fillStyle = `rgba(248, 255, 235, ${Math.min(1, alpha * 1.25)})`;
+  ctx.fillText('PASSE!', player.x, player.y + 1.55);
+  ctx.restore();
+}
+
 function drawMatchFieldActor(
   ctx: CanvasRenderingContext2D,
   actor: MatchFieldActor,
   kit: KitPalette,
 ): void {
+  if (actor.hasBall) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.72)';
+    ctx.lineWidth = 0.1;
+    ctx.beginPath();
+    ctx.arc(actor.x, actor.y + 0.08, 0.85, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
   drawCastShadow(ctx, actor.x, actor.y, 0.46, 0.27, 1.72);
   const speed = Math.hypot(actor.vx, actor.vy);
   const dir8 = angleToDir8(actor.facing);
-  const { action, frame } = resolvePlayerAnim(speed, actor.stridePhase, 0);
+  const { action, frame } = resolvePlayerAnim(
+    speed,
+    actor.stridePhase,
+    actor.kickAnimTimer,
+  );
   drawAthleteSprite(ctx, kit, dir8, action, frame, actor.x, actor.y, 1.0);
 }
 

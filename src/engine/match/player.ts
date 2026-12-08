@@ -136,6 +136,7 @@ export function stepPlayer(
   ball: BallState,
   input: PlayerInput,
   dt: number,
+  blockBallControl = false,
 ): PlayerStepResult {
   let kicked = false;
   let kickKind: 'shot' | 'pass' | null = null;
@@ -207,7 +208,9 @@ export function stepPlayer(
 
   // 2. Domínio e condução da bola
   const distToBall = distance(player, ball);
-  if (
+  if (blockBallControl) {
+    player.hasBall = false;
+  } else if (
     player.kickCooldown <= 0 &&
     ball.inGoal === null &&
     ball.z <= PLAYER_CONSTANTS.MAX_CONTROL_HEIGHT &&
@@ -237,6 +240,7 @@ export function stepPlayer(
 
   // 3. Carregamento e disparo de chute / passe
   const canKickNow =
+    !blockBallControl &&
     player.kickCooldown <= 0 &&
     (player.hasBall || (distToBall <= 1.55 && ball.z <= 1.45));
 

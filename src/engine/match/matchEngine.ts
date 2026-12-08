@@ -22,6 +22,12 @@ import {
   type MatchFieldActor,
 } from '@/engine/ai/formations';
 import {
+  createPassRequestState,
+  stepTeammateAi,
+  triggerPassRequest,
+  type PassRequestState,
+} from '@/engine/ai/teammateAi';
+import {
   createMatchRulesState,
   registerMatchGoal,
   startSecondHalf,
@@ -99,6 +105,7 @@ export class MatchEngine {
   private awayGoalkeeper: GoalkeeperState = createGoalkeeper('top');
   private homeGoalkeeper: GoalkeeperState = createGoalkeeper('bottom');
   private fieldActors: MatchFieldActor[] = createMatchFieldActors();
+  private passRequest: PassRequestState = createPassRequestState();
 
   private camera: CameraState = {
     x: PITCH.centerX,
@@ -221,6 +228,7 @@ export class MatchEngine {
     this.awayGoalkeeper = createGoalkeeper('top');
     this.homeGoalkeeper = createGoalkeeper('bottom');
     resetActorsToKickoff(this.fieldActors);
+    this.passRequest = createPassRequestState();
 
     this.camera.x = PITCH.centerX;
     this.camera.y = PITCH.centerY - 2;
@@ -286,7 +294,26 @@ export class MatchEngine {
     const canControlPlayer = phase === 'playing';
     const simulateBallAndGks = phase === 'playing' || phase === 'goal_scored';
 
-    // 2. Controle do atleta do usuário (Centroavante #9)
+    // 2. IA de companheiros com a bola (domínio, condução, passe na corrida e resposta ao pedido de passe)
+    const teammateResult = canControlPlayer
+      ? stepTeammateAi(this.fieldActors, this.player, this.ball, this.passRequest, dt)
+      : {
+          activeActorIds: new Set<string>(),
+          carrierId: null,
+          kicked: false,
+          kickPower: 0,
+          kickKind: null,
+          passToUser: false,
+        };
+
+    if (teammateResult.kicked) {
+      this.sound.playKick(teammateResult.kickPower);
+      this.spawnGrassBurst(this.ball.x, this.ball.y, 5);
+    }
+
+    const teammateHasBall = teammateResult.carrierId !== null;
+
+    // 3. Controle do atleta do usuário (Centroavante #9)
     if (canControlPlayer) {
       const moveX =
         (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) -
@@ -309,6 +336,7 @@ export class MatchEngine {
           curveSetting: this.curveSetting,
         },
         dt,
+        teammateHasBall,
       );
 
       if (playerResult.kicked) {
@@ -324,13 +352,14 @@ export class MatchEngine {
       if (this.player.kickAnimTimer > 0) {
         this.player.kickAnimTimer = Math.max(0, this.player.kickAnimTimer - dt);
       }
+      this.passRequest.activeTimer = 0;
     }
 
     this.pendingReleaseShot = false;
     this.pendingQuickPass = false;
 
-    // 3. Física 2.5D da bola e gols (Norte e Sul)
-    if (simulateBallAndGks && !this.player.hasBall) {
+    // 4. Física 2.5D da bola e gols (Norte e Sul) — roda quando a bola está livre
+    if (simulateBallAndGks && !this.player.hasBall && !teammateHasBall) {
       const events = stepBallPhysics(this.ball, dt);
       for (const evt of events) {
         if (evt.type === 'bounce') {
@@ -346,7 +375,7 @@ export class MatchEngine {
       }
     }
 
-    // 4. Ambos os goleiros (visitante no Gol Norte + casa no Gol Sul)
+    // 5. Ambos os goleiros (visitante no Gol Norte + casa no Gol Sul)
     if (simulateBallAndGks) {
       const awaySave = stepGoalkeeper(this.awayGoalkeeper, this.ball, dt);
       const homeSave = stepGoalkeeper(this.homeGoalkeeper, this.ball, dt);
@@ -359,13 +388,14 @@ export class MatchEngine {
       }
     }
 
-    // 5. Posicionamento tático em bloco dos 19 atletas de linha (4-4-2)
+    // 6. Posicionamento tático em bloco dos demais atletas de linha (4-4-2)
     if (phase === 'playing' || phase === 'kickoff') {
       stepFormationActors(
         this.fieldActors,
         { x: this.ball.x, y: this.ball.y },
         dt,
         phase === 'kickoff',
+        teammateResult.activeActorIds,
       );
     } else {
       for (const actor of this.fieldActors) {
@@ -481,6 +511,7 @@ export class MatchEngine {
       netRippleBottom: this.netRippleBottom,
       netImpactTopX: this.netImpactTopX,
       netImpactBottomX: this.netImpactBottomX,
+      passRequestTimer: this.passRequest.activeTimer,
       celebrationTimer: this.celebrationTimer,
       particles: this.particles,
       callout: this.callout,
@@ -611,12 +642,15 @@ export class MatchEngine {
     if (e.code === 'KeyC') {
       this.resetCurve();
     } else if (e.code === 'Space') {
+      e.preventDefault();
       if (this.rules.phase === 'halftime') {
-        e.preventDefault();
         this.continueSecondHalf();
       } else if (this.rules.phase === 'fulltime') {
-        e.preventDefault();
         this.restartMatch();
+      } else if (this.rules.phase === 'playing' && !this.player.hasBall) {
+        if (triggerPassRequest(this.passRequest)) {
+          this.sound.playCallForPass();
+        }
       }
     }
   };
@@ -636,6 +670,13 @@ export class MatchEngine {
   private handleMouseDown = (e: MouseEvent): void => {
     if (this.rules.phase !== 'playing') return;
     if (e.button === 0) {
+      const distToBall = Math.hypot(this.player.x - this.ball.x, this.player.y - this.ball.y);
+      if (!this.player.hasBall && distToBall > 1.75) {
+        if (triggerPassRequest(this.passRequest)) {
+          this.sound.playCallForPass();
+        }
+        return;
+      }
       this.leftMouseDown = true;
     } else if (e.button === 2) {
       this.pendingQuickPass = true;

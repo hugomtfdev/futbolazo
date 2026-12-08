@@ -296,7 +296,7 @@ export function QuickMatchScreen({ onExit }: QuickMatchScreenProps) {
         <div className="hidden rounded border border-black/40 bg-[#141a21]/82 px-3 py-1.5 text-xs font-semibold text-slate-200 shadow-lg md:block">
           <span className="font-extrabold text-white">WASD</span> Mover ·{' '}
           <span className="font-extrabold text-white">Shift</span> Sprint ·{' '}
-          <span className="font-extrabold text-[#4ade80]">Botão Esq.</span> Chute ·{' '}
+          <span className="font-extrabold text-[#4ade80]">Espaço / Esq.</span> Pedir Passe ou Chute ·{' '}
           <span className="font-extrabold text-[#38bdf8]">Botão Dir.</span> Passe ·{' '}
           <span className="font-extrabold text-[#facc15]">Q / E / Scroll</span> Curva
         </div>

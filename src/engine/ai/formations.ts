@@ -33,6 +33,10 @@ export interface MatchFieldActor {
   facing: number;
   stridePhase: number;
   maxSpeed: number;
+  hasBall: boolean;
+  kickCooldown: number;
+  kickAnimTimer: number;
+  holdBallTimer: number;
 }
 
 interface FormationSlot {
@@ -106,6 +110,10 @@ function createActorFromSlot(team: TeamSide, slot: FormationSlot): MatchFieldAct
     facing: team === 'home' ? -Math.PI / 2 : Math.PI / 2,
     stridePhase: 0,
     maxSpeed: slot.maxSpeed,
+    hasBall: false,
+    kickCooldown: 0,
+    kickAnimTimer: 0,
+    holdBallTimer: 0,
   };
 }
 
@@ -128,6 +136,10 @@ export function resetActorsToKickoff(actors: MatchFieldActor[]): void {
     actor.vy = 0;
     actor.facing = Math.atan2(PITCH.centerY - actor.y, PITCH.centerX - actor.x);
     actor.stridePhase = 0;
+    actor.hasBall = false;
+    actor.kickCooldown = 0;
+    actor.kickAnimTimer = 0;
+    actor.holdBallTimer = 0;
   }
 }
 
@@ -168,11 +180,14 @@ export function stepFormationActors(
   ballPos: Vec2,
   dt: number,
   holdKickoff = false,
+  skipIds?: ReadonlySet<string>,
 ): void {
   const minSeparation = 2.2;
 
   for (let i = 0; i < actors.length; i++) {
     const actor = actors[i];
+    if (skipIds?.has(actor.id)) continue;
+
     const target = holdKickoff
       ? { x: actor.kickoffX, y: actor.kickoffY }
       : computeZoneTarget(actor, ballPos);
