@@ -189,12 +189,15 @@ export function computeTeamTacticalPlan(params: {
     lookAt: Vec2 = ball,
     commitTackle = false,
   ): void => {
+    const isBallRole = role === 'CHASER' || role === 'RECEIVER' || role === 'PRESSER';
+    const marginX = isBallRole ? 0.5 : 2.2;
+    const marginY = isBallRole ? 0.5 : 2.5;
     assignments.set(actor.id, {
       actorId: actor.id,
       role,
       target: {
-        x: clamp(target.x, 2.2, PITCH.width - 2.2),
-        y: clamp(target.y, 2.5, PITCH.height - 2.5),
+        x: clamp(target.x, marginX, PITCH.width - marginX),
+        y: clamp(target.y, marginY, PITCH.height - marginY),
       },
       sprint,
       jockey,
@@ -236,7 +239,7 @@ export function computeTeamTacticalPlan(params: {
         }
       }
 
-      if (bestActor && bestTime < 3.4) {
+      if (bestActor) {
         setRole(bestActor, 'CHASER', bestPoint, true, false, ball);
       }
     }

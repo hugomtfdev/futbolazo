@@ -14,6 +14,7 @@ import {
   GK_CONSTANTS,
   predictBallAtLine,
   type GoalLinePrediction,
+  type GoalkeeperIntentMode,
   type GoalkeeperState,
 } from '@/engine/ai/goalkeeper';
 import {
@@ -61,7 +62,7 @@ export interface ActorDebugInfo {
   plannedPassLob: boolean;
 }
 
-export type GoalkeeperDebugIntent = 'HOLD' | 'DIVE' | 'SWEEPER' | 'TRACK' | 'ANGLE';
+export type GoalkeeperDebugIntent = GoalkeeperIntentMode;
 
 export interface GoalkeeperDebugInfo {
   side: 'top' | 'bottom';
@@ -171,13 +172,17 @@ function buildGoalkeeperDebug(
 ): GoalkeeperDebugInfo {
   const isTop = gk.side === 'top';
   const prediction = predictBallAtLine(ball, gk.y, isTop);
-  let intent: GoalkeeperDebugIntent = 'ANGLE';
+  let intent: GoalkeeperDebugIntent = gk.intentMode ?? 'ANGLE';
   if (gk.hasBall) {
     intent = 'HOLD';
   } else if (gk.diving) {
-    intent = 'DIVE';
+    intent = gk.diveHeightMode === 'high' ? 'DIVE_HIGH' : 'DIVE_LOW';
+  } else if (gk.claimingCross) {
+    intent = 'CLAIM_CROSS';
   } else if (gk.sweeperActive) {
     intent = 'SWEEPER';
+  } else if (gk.setPositionReady) {
+    intent = 'SET_READY';
   } else if (prediction?.onTarget && prediction.time < 0.88) {
     intent = 'TRACK';
   }

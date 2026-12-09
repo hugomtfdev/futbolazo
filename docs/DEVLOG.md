@@ -4,6 +4,26 @@ Registro cronológico das decisões, entregas e aprendizados da nossa dupla indi
 
 ---
 
+## [2026-12-09] — Sprint 2.7 (M5): Goleiro 3.0 (Bissetriz Dinâmica, Split-Step, Reação Humana, Solver 2.5D & Saída Aérea)
+### Entregas Realizadas
+- **Goleiro 3.0 Parametrizável (`src/engine/ai/goalkeeper.ts`, `src/engine/ai/aiProfile.ts`, `src/engine/match/matchSimulation.ts`, `src/engine/match/trainingArenaEngine.ts`):**
+  - **Posicionamento no Arco da Bissetriz (`computeBisectorPosition`):** Fecha geometricamente o 1º pau em ataques diagonais/laterais sem abrir o canto oposto, avançando progressivamente conforme a bola entra na área.
+  - **Split-Step Pré-Chute (`SET_READY`) & Reação Humana (`shotReactionTimer`):** Quando o atacante arma/carrega a finalização fora da pequena área, o goleiro planta os pés (`SET_READY`) em vez de sair correndo, reduzindo em 25% o atraso humano de reação (`gkReactionDelaySec = 0.275s`). Leitura parcial do efeito Magnus (`gkCurveReadFactor = 0.44`) garante que chutes colocados com curva forte realmente enganem o goleiro.
+  - **Solver Analítico 2.5D (`TRACK`, `DIVE_LOW`, `DIVE_HIGH`, `SWEEPER`, `CLAIM_CROSS`, `HOLD`):** Calibra o impulso lateral do mergulho (`diveSpeed` com rampa de impulso e desaceleração realista) e o alcance vertical da defesa — mergulho rasteiro (`DIVE_LOW`) não defende chute na gaveta superior, enquanto ponte aérea (`DIVE_HIGH`) alcança o ângulo apenas no pico do voo; cruzamentos aéreos na pequena área acionam saída aérea (`findClaimableCrossPoint` → `CLAIM_CROSS`) com alcance vertical até `2.55m`.
+  - **Perfis Preparados para M6/Carreira:** `gkReactionDelaySec`, `gkCurveReadFactor`, `gkMaxDiveSpeed` e `gkReachScale` integrados ao `AiTuningProfile`.
+- **Calibração Balística de Finalização & Correção de Deadlock na Linha Lateral (`src/engine/ai/tactics.ts`, `src/engine/ai/utilityBrain.ts`, `src/engine/physics/locomotion.ts`, `src/engine/ai/teamDirector.ts`):**
+  - Chutes colocados da IA compensam o desvio Magnus na mira inicial (curva fecha para dentro da trave em vez de abrir para fora), alternam rasteiro seco vs. chapada alta no ângulo com variação determinística de precisão sob pressão.
+  - Corrigido o clamp lateral de `1.5m` → `0.45m` e a remoção do corte de `3.4s` no `CHASER` para eliminar travamentos quando a bola parava próxima à linha lateral.
+- **Raio-X Tático `F3` (`src/engine/ai/tacticalDebug.ts`, `src/engine/renderer/arenaRenderer.ts`):** Exibe agora o estado real do Goleiro 3.0 (`ANGLE`, `SET_READY`, `TRACK`, `DIVE_LOW`, `DIVE_HIGH`, `SWEEPER`, `CLAIM_CROSS`, `HOLD`).
+- **Benchmark Headless (`npm run sim:ai -- --matches=10`, M1 → M2 → M4 → M5):**
+  - **Arcade Quality Score:** `59.9` → `75.2` → `83.4` → **`86.1 / 100`**
+  - **GK Save Rate:** `96.8%` → `71.4%` → `89.1%` → **`58.7%`** *(no alvo real/arcade de `42%–72%`, zero alerta de goleiro!)*
+  - **Gols / jogo:** `0.3` → `2.3` → `0.7` → **`1.3`** (partidas equilibradas: `2V / 3E / 5D`, precisão de passe `66.6%`, `2.14s` parada/jogo).
+  - *Próximo foco (M6):* Treinador evolutivo para otimizar infiltração/volume de finalizações (`5.3` → `10–14`/jogo) e perfis Série D → Série A, além do fluxo completo de partida (G5).
+- **Testes:** 3 novos testes unitários em `tests/match/goalkeeperAi.test.ts` + atualização em `tests/match/headlessSim.test.ts` (**`105/105`** passando) + `tsc -b && vite build` limpo.
+
+---
+
 ## [2026-12-09] — Sprint 2.7 (M4): IA 3.0 dos 21 Jogadores (Percepção Espacial TTI, Space Map, Diretor Tático & Utility AI)
 ### Entregas Realizadas
 - **Percepção Espacial Real & Força/Intenção Unificada de Passe (`src/engine/ai/spatialAnalysis.ts`, `src/engine/match/player.ts`, `src/engine/physics/collisions.ts`):**

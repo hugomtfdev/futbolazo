@@ -20,6 +20,34 @@ export type GoalkeeperAnimAction =
 
 export type GoalkeeperSpecialAnim = 'none' | 'catch' | 'smother' | 'throw' | 'drop_kick';
 
+export type GoalkeeperIntentMode =
+  | 'ANGLE'
+  | 'SET_READY'
+  | 'TRACK'
+  | 'DIVE_LOW'
+  | 'DIVE_HIGH'
+  | 'SWEEPER'
+  | 'CLAIM_CROSS'
+  | 'HOLD';
+
+export interface GoalkeeperSkillProfile {
+  /** Atraso humano de reação ao início de um chute (s) */
+  reactionDelaySec: number;
+  /** Fração da curva Magnus prevista pelo goleiro (0.35..0.85) */
+  curveReadFactor: number;
+  /** Impulso lateral máximo no mergulho (m/s) */
+  maxDiveSpeed: number;
+  /** Escala da hitbox de defesa (0.8..1.15) */
+  reachScale: number;
+}
+
+export const DEFAULT_GK_SKILL: GoalkeeperSkillProfile = {
+  reactionDelaySec: 0.275,
+  curveReadFactor: 0.44,
+  maxDiveSpeed: 4.02,
+  reachScale: 0.85,
+};
+
 export interface GoalkeeperState {
   side: 'top' | 'bottom';
   x: number;
@@ -33,6 +61,10 @@ export interface GoalkeeperState {
   diveTimer: number;
   diveDuration: number;
   diveDirX: number; // -1 esquerda, +1 direita
+  /** M5: velocidade horizontal calibrada para este mergulho específico */
+  diveSpeed: number;
+  /** M5: altura-alvo do mergulho (rasteiro vs ponte aérea no ângulo) */
+  diveHeightMode: 'low' | 'high';
   saveCooldown: number;
   /** G4: goleiro está com a bola encaixada nas mãos aguardando reposição viva */
   hasBall: boolean;
@@ -40,6 +72,16 @@ export interface GoalkeeperState {
   holdTimer: number;
   /** true quando o goleiro está saindo em 1v1 (sweeper) para encurtar ângulo */
   sweeperActive: boolean;
+  /** M5: true quando o goleiro está saindo em cruzamento aéreo na pequena área */
+  claimingCross: boolean;
+  /** M5: postura Split-Step armada quando atacante prepara finalização */
+  setPositionReady: boolean;
+  /** M5: atraso humano de reação pendente ao detectar um novo chute */
+  shotReactionTimer: number;
+  /** M5: flag indicando se já está reagindo à ameaça atual de chute */
+  trackingThreat: boolean;
+  /** M5: modo de decisão atual (usado no comportamento e no Raio-X F3) */
+  intentMode: GoalkeeperIntentMode;
   /** Estado de locomoção com histerese para evitar tremulação/fantasma */
   moveAnimState: 'idle' | 'sidestep_right' | 'sidestep_left';
   animPhase: number;
@@ -70,6 +112,10 @@ export interface GoalkeeperContext {
   userRequestedPass?: boolean;
   /** Se true, permite encaixar e repor a bola viva (padrão true em partidas) */
   allowCatchAndDistribute?: boolean;
+  /** M5: true quando o atacante adversário está carregando chute ou armado para finalizar */
+  shooterCharging?: boolean;
+  /** M5: perfil de atributos/reflexo do goleiro (parametrizável na M6/Carreira) */
+  skill?: Partial<GoalkeeperSkillProfile>;
 }
 
 export interface GoalLinePrediction {
@@ -90,21 +136,21 @@ export interface GoalkeeperStepResult {
 
 export const GK_CONSTANTS = {
   RADIUS: 0.5,
-  BASE_Y: 1.9,
-  MIN_Y: 1.1,
-  MAX_Y: 5.4,
+  BASE_Y: 1.85,
+  MIN_Y: 1.05,
+  MAX_Y: 4.9,
   SWEEPER_MAX_Y: 14.2,
-  MOVE_SPEED: 6.3,
-  SWEEPER_SPEED: 6.9,
-  DIVE_SPEED: 8.8,
-  DIVE_DURATION: 0.58,
-  BASE_REACH: 0.86,
-  DIVE_REACH: 1.38,
-  DIVE_CAPSULE_HAND_EXTENT: 1.26,
-  DIVE_CAPSULE_FOOT_EXTENT: 0.62,
-  DIVE_CAPSULE_RADIUS: 0.48,
-  MAX_SAVE_HEIGHT: 2.42,
-  CATCH_MAX_SPEED: 17.5,
+  MOVE_SPEED: 5.4,
+  SWEEPER_SPEED: 6.4,
+  DIVE_SPEED: 4.02,
+  DIVE_DURATION: 0.54,
+  BASE_REACH: 0.64,
+  DIVE_REACH: 1.04,
+  DIVE_CAPSULE_HAND_EXTENT: 0.94,
+  DIVE_CAPSULE_FOOT_EXTENT: 0.48,
+  DIVE_CAPSULE_RADIUS: 0.34,
+  MAX_SAVE_HEIGHT: 2.28,
+  CATCH_MAX_SPEED: 19.0,
   CATCH_MAX_HEIGHT: 2.15,
   HOLD_BEFORE_DISTRIBUTE: 0.85,
   HOLD_EARLY_ON_REQUEST: 0.42,
@@ -130,10 +176,17 @@ export function createGoalkeeper(side: 'top' | 'bottom' = 'top'): GoalkeeperStat
     diveTimer: 0,
     diveDuration: GK_CONSTANTS.DIVE_DURATION,
     diveDirX: 0,
+    diveSpeed: GK_CONSTANTS.DIVE_SPEED,
+    diveHeightMode: 'low',
     saveCooldown: 0,
     hasBall: false,
     holdTimer: 0,
     sweeperActive: false,
+    claimingCross: false,
+    setPositionReady: false,
+    shotReactionTimer: 0,
+    trackingThreat: false,
+    intentMode: 'ANGLE',
     moveAnimState: 'idle',
     animPhase: 0,
     actionAnim: 'none',
@@ -182,7 +235,11 @@ export function resolveGoalkeeperAnim(gk: GoalkeeperState): {
   }
 
   const speed = Math.hypot(gk.vx, gk.vy);
-  if (gk.sweeperActive && speed > 1.2 && Math.abs(gk.vy) >= Math.abs(gk.vx) * 0.85) {
+  if (
+    (gk.sweeperActive || gk.claimingCross) &&
+    speed > 1.2 &&
+    Math.abs(gk.vy) >= Math.abs(gk.vx) * 0.85
+  ) {
     return {
       action: 'run_forward',
       frame: Math.floor(gk.animPhase * 0.9) % 4,
@@ -211,6 +268,7 @@ export function predictBallAtLine(
   ball: BallState,
   targetY: number,
   isTop: boolean,
+  curveReadFactor = DEFAULT_GK_SKILL.curveReadFactor,
 ): GoalLinePrediction | null {
   if (ball.inGoal !== null) return null;
   const headingToGoal = isTop ? ball.vy < -3.2 : ball.vy > 3.2;
@@ -223,8 +281,8 @@ export function predictBallAtLine(
   let vx = ball.vx;
   let vy = ball.vy;
   let vz = ball.vz;
-  // Goleiro lê ~78% da curva: antecipa curvas normais, mas efeitos extremos ainda podem enganá-lo
-  let spin = ball.spin * 0.78;
+  // M5: Goleiro lê uma fração humana da curva Magnus (curvas fortes colocadas podem enganá-lo!)
+  let spin = ball.spin * clamp(curveReadFactor, 0.25, 0.9);
   let topspin = ball.topspin;
 
   const simDt = 0.03;
@@ -316,6 +374,7 @@ export function predictBallAtLine(
 export function distanceToGoalkeeperHitbox(
   gk: GoalkeeperState,
   ballPos: Vec2,
+  reachScale = 1.0,
 ): { dist: number; maxReachRadius: number; fromHands: boolean } {
   if (!gk.diving || gk.diveDirX === 0) {
     return {
@@ -327,7 +386,7 @@ export function distanceToGoalkeeperHitbox(
 
   const ax = gk.x - gk.diveDirX * GK_CONSTANTS.DIVE_CAPSULE_FOOT_EXTENT;
   const ay = gk.y;
-  const bx = gk.x + gk.diveDirX * GK_CONSTANTS.DIVE_CAPSULE_HAND_EXTENT;
+  const bx = gk.x + gk.diveDirX * GK_CONSTANTS.DIVE_CAPSULE_HAND_EXTENT * reachScale;
   const by = gk.y;
 
   const abx = bx - ax;
@@ -500,15 +559,20 @@ function shouldActivateSweeper(
   if (
     context?.allowCatchAndDistribute === true &&
     !context?.opponentCarrierPos &&
-    ballDistToGoal > 1.0 &&
+    ballDistToGoal > 0.25 &&
     ballDistToGoal <= 14.2 &&
     Math.abs(ball.x - PITCH.centerX) <= 15.5 &&
     ballSpeed < 10.5 &&
     ball.z <= 1.8 &&
     ball.inGoal === null
   ) {
+    const inSixYardBox = ballDistToGoal <= 6.2 && Math.abs(ball.x - PITCH.centerX) <= 9.5;
     const allies = context?.allies ?? [];
-    const allyCloser = allies.some((a) => distance(a, ball) + 1.8 < distance(gk, ball));
+    const allyCloser = allies.some((a) =>
+      inSixYardBox
+        ? distance(a, ball) < 1.6
+        : distance(a, ball) + 1.8 < distance(gk, ball),
+    );
     if (!allyCloser) {
       return { x: ball.x, y: ball.y };
     }
@@ -569,11 +633,113 @@ function shouldActivateSweeper(
 }
 
 /**
- * IA do Goleiro 2.0 (G4):
- * - Previsão física real da bola (curva Magnus, topspin/backspin, gravidade, quique e altura Z)
- * - Hitbox de cápsula no mergulho (pés até mãos estendidas)
- * - Encaixe (posse + reposição viva) vs. espalmada lateral consciente
- * - Saída 1v1 (sweeper) fechando ângulo quando o atacante escapa sem cobertura
+ * M5: Detecta se um cruzamento ou bola alta está caindo dentro da pequena área alcançável
+ * para o goleiro sair cortando/encaixando pelo alto (`CLAIM_CROSS`).
+ */
+export function findClaimableCrossPoint(
+  gk: GoalkeeperState,
+  ball: BallState,
+): Vec2 | null {
+  if (gk.saveCooldown > 0 || ball.inGoal !== null) return null;
+  // Precisa ser bola aérea (cruzamento / escanteio / lançamento) e não chute foguete direto
+  const horizSpeed = Math.hypot(ball.vx, ball.vy);
+  if ((ball.z < 1.35 && ball.vz < 2.8) || horizSpeed > 25) return null;
+
+  const isTop = gk.side === 'top';
+  const goal = isTop ? PITCH.topGoal : PITCH.bottomGoal;
+
+  let x = ball.x;
+  let y = ball.y;
+  let z = ball.z;
+  let vx = ball.vx;
+  let vy = ball.vy;
+  let vz = ball.vz;
+  const stepDt = 0.05;
+
+  for (let i = 1; i <= 28; i++) {
+    x += vx * stepDt;
+    y += vy * stepDt;
+    vz -= BALL_CONSTANTS.GRAVITY * stepDt;
+    z += vz * stepDt;
+    const drag = Math.exp(-BALL_CONSTANTS.AIR_DRAG * stepDt);
+    vx *= drag;
+    vy *= drag;
+
+    if (vz <= 0 && z <= 2.35 && z >= 0.4) {
+      const distGoalY = isTop ? y - goal.lineY : goal.lineY - y;
+      const inClaimBox =
+        distGoalY >= 1.2 &&
+        distGoalY <= 7.8 &&
+        Math.abs(x - PITCH.centerX) <= 10.5;
+      if (!inClaimBox) continue;
+
+      const t = i * stepDt;
+      const distToPoint = Math.hypot(x - gk.x, y - gk.y);
+      // Só sai para cortar se conseguir chegar antes da bola cair!
+      if (distToPoint <= GK_CONSTANTS.SWEEPER_SPEED * t + 1.1) {
+        return { x, y };
+      }
+      continue;
+    }
+    if (z <= 0) break;
+  }
+
+  return null;
+}
+
+/**
+ * M5: Posicionamento geométrico no arco da bissetriz do gol
+ * (fecha corretamente o 1º pau em jogadas pela lateral sem abrir o canto oposto).
+ */
+export function computeBisectorPosition(
+  ballPos: Vec2,
+  isTop: boolean,
+): Vec2 {
+  const goal = isTop ? PITCH.topGoal : PITCH.bottomGoal;
+  const outDirY = isTop ? 1 : -1;
+  const distFromGoal = isTop
+    ? Math.max(0.5, ballPos.y - goal.lineY)
+    : Math.max(0.5, goal.lineY - ballPos.y);
+
+  // Vetores da bola até cada trave -> bissetriz do ângulo de chute
+  const leftVec = normalize({ x: goal.leftX - ballPos.x, y: goal.lineY - ballPos.y });
+  const rightVec = normalize({ x: goal.rightX - ballPos.x, y: goal.lineY - ballPos.y });
+  const bisector = normalize({
+    x: leftVec.x + rightVec.x,
+    y: leftVec.y + rightVec.y,
+  });
+
+  // Profundidade no arco cresce quando a bola se aproxima da área
+  const advance = distFromGoal < 18 ? (18 - distFromGoal) * 0.13 : 0;
+  const targetDepth = clamp(GK_CONSTANTS.BASE_Y + advance, GK_CONSTANTS.MIN_Y, GK_CONSTANTS.MAX_Y);
+
+  // Interseção da reta bissetriz (partindo da bola) ou fallback central se bola atrás da linha
+  let targetX = PITCH.centerX;
+  const targetY = goal.lineY + outDirY * targetDepth;
+  if (Math.abs(bisector.y) > 0.15) {
+    const t = (targetY - ballPos.y) / bisector.y;
+    if (t > 0 && t < 60) {
+      targetX = ballPos.x + bisector.x * t;
+    }
+  } else {
+    const ratio = clamp((ballPos.x - PITCH.centerX) / (PITCH.width * 0.5), -1, 1);
+    targetX = PITCH.centerX + ratio * (PITCH.goalWidth * 0.42);
+  }
+
+  return {
+    x: clamp(targetX, goal.leftX + 0.72, goal.rightX - 0.72),
+    y: targetY,
+  };
+}
+
+/**
+ * IA do Goleiro 3.0 (M5):
+ * - Arco/bissetriz geométrica fechando o 1º pau
+ * - Split-Step pré-chute (`SET_READY`) quando o atacante arma finalização
+ * - Reação humana parametrizada (`reactionDelaySec` + leitura parcial de Magnus)
+ * - Solver Analítico 2.5D escolhendo `TRACK` (step & catch), `DIVE_LOW`, `DIVE_HIGH`,
+ *   `SWEEPER` (1v1 abafa) e `CLAIM_CROSS` (saída aérea em cruzamentos)
+ * - Impulso lateral do mergulho calibrado para a distância real até a bola
  */
 export function stepGoalkeeper(
   gk: GoalkeeperState,
@@ -586,6 +752,13 @@ export function stepGoalkeeper(
   let saveIntensity = 0;
   let distributed = false;
   let distributePower = 0;
+
+  const skill: GoalkeeperSkillProfile = {
+    reactionDelaySec: context?.skill?.reactionDelaySec ?? DEFAULT_GK_SKILL.reactionDelaySec,
+    curveReadFactor: context?.skill?.curveReadFactor ?? DEFAULT_GK_SKILL.curveReadFactor,
+    maxDiveSpeed: context?.skill?.maxDiveSpeed ?? DEFAULT_GK_SKILL.maxDiveSpeed,
+    reachScale: context?.skill?.reachScale ?? DEFAULT_GK_SKILL.reachScale,
+  };
 
   if (gk.saveCooldown > 0) {
     gk.saveCooldown = Math.max(0, gk.saveCooldown - dt);
@@ -604,7 +777,12 @@ export function stepGoalkeeper(
   // === MODO 0: GOLEIRO COM A BOLA ENCAIXADA NAS MÃOS (POSSE + REPOSIÇÃO VIVA) ===
   if (gk.hasBall) {
     gk.sweeperActive = false;
+    gk.claimingCross = false;
+    gk.setPositionReady = false;
+    gk.trackingThreat = false;
+    gk.shotReactionTimer = 0;
     gk.diving = false;
+    gk.intentMode = 'HOLD';
     gk.holdTimer += dt;
 
     // Caminha calmamente para a entrada da pequena área preparando a reposição
@@ -648,22 +826,48 @@ export function stepGoalkeeper(
     return { saved, saveKind, saveIntensity, distributed, distributePower };
   }
 
-  // === MODO 1: PREVISÃO FÍSICA REAL DA BOLA ATÉ A LINHA DO GOLEIRO ===
-  const prediction = predictBallAtLine(ball, gk.y, isTop);
+  // === MODO 1: PERCEPÇÃO FÍSICA + REAÇÃO HUMANA + SOLVER DE DEFESA 2.5D ===
+  const prediction = predictBallAtLine(ball, gk.y, isTop, skill.curveReadFactor);
+  const ballHorizSpeed = Math.hypot(ball.vx, ball.vy);
   const threatOnTarget =
     prediction !== null &&
     prediction.onTarget &&
     prediction.time > 0.03 &&
-    prediction.time < 0.88;
+    prediction.time < 0.92 &&
+    ballHorizSpeed > 5.5;
+
+  // Gerencia atraso humano de reação quando um novo chute perigoso começa!
+  if (threatOnTarget) {
+    if (!gk.trackingThreat) {
+      gk.trackingThreat = true;
+      // Split-step armado (`setPositionReady`) reduz em 25% o tempo de reação humana!
+      const splitStepBonus = gk.setPositionReady ? 0.75 : 1.0;
+      gk.shotReactionTimer = skill.reactionDelaySec * splitStepBonus;
+    } else if (gk.shotReactionTimer > 0) {
+      gk.shotReactionTimer = Math.max(0, gk.shotReactionTimer - dt);
+    }
+  } else {
+    gk.trackingThreat = false;
+    gk.shotReactionTimer = 0;
+  }
+
+  const reactedToShot = threatOnTarget && gk.shotReactionTimer <= 0;
 
   if (gk.diving) {
     gk.sweeperActive = false;
+    gk.claimingCross = false;
+    gk.setPositionReady = false;
+    gk.intentMode = gk.diveHeightMode === 'high' ? 'DIVE_HIGH' : 'DIVE_LOW';
     gk.diveTimer -= dt;
     const progress =
       1 - Math.max(0, Math.min(1, gk.diveTimer / Math.max(0.01, gk.diveDuration)));
     const speedProfile =
-      progress < 0.65 ? 1.06 : Math.max(0.22, 1 - (progress - 0.65) * 2.1);
-    const currentDiveSpeed = GK_CONSTANTS.DIVE_SPEED * speedProfile;
+      progress < 0.14
+        ? 0.52 + (progress / 0.14) * 0.5
+        : progress < 0.58
+          ? 1.02
+          : Math.max(0.16, 1 - (progress - 0.58) * 2.15);
+    const currentDiveSpeed = gk.diveSpeed * speedProfile;
 
     gk.x += gk.diveDirX * currentDiveSpeed * dt;
     gk.x = clamp(
@@ -673,7 +877,7 @@ export function stepGoalkeeper(
     );
     gk.vx = gk.diveDirX * currentDiveSpeed;
     gk.vy = 0;
-    gk.reach = GK_CONSTANTS.DIVE_REACH;
+    gk.reach = GK_CONSTANTS.DIVE_REACH * skill.reachScale;
 
     if (gk.diveTimer <= 0) {
       gk.diving = false;
@@ -681,79 +885,118 @@ export function stepGoalkeeper(
       gk.vx = 0;
       gk.vy = 0;
       gk.moveAnimState = 'idle';
-      gk.reach = GK_CONSTANTS.BASE_REACH;
+      gk.reach = GK_CONSTANTS.BASE_REACH * skill.reachScale;
     }
   } else if (
-    threatOnTarget &&
+    reactedToShot &&
     prediction &&
-    Math.abs(prediction.x - gk.x) > 0.82 &&
-    prediction.time < 0.62
+    (Math.abs(prediction.x - gk.x) > 1.15 ||
+      (Math.abs(prediction.x - gk.x) > 0.78 && prediction.time < 0.34) ||
+      prediction.z > 1.82) &&
+    prediction.time < 0.66
   ) {
+    // Solver Analítico de Mergulho 2.5D: calibra impulso exato pela distância até o ponto de interceptação!
+    const latDist = Math.abs(prediction.x - gk.x);
+    const neededDiveSpeed = clamp(
+      Math.max(0.25, latDist - 0.52) / Math.max(0.16, prediction.time),
+      3.8,
+      skill.maxDiveSpeed,
+    );
     gk.sweeperActive = false;
+    gk.claimingCross = false;
+    gk.setPositionReady = false;
     gk.diving = true;
     gk.diveDuration = GK_CONSTANTS.DIVE_DURATION;
     gk.diveTimer = GK_CONSTANTS.DIVE_DURATION;
-    gk.diveDirX = Math.sign(prediction.x - gk.x);
-    gk.reach = GK_CONSTANTS.DIVE_REACH;
+    gk.diveDirX = Math.sign(prediction.x - gk.x) || (prediction.x >= PITCH.centerX ? 1 : -1);
+    gk.diveSpeed = neededDiveSpeed;
+    gk.diveHeightMode = prediction.z >= 1.25 ? 'high' : 'low';
+    gk.intentMode = gk.diveHeightMode === 'high' ? 'DIVE_HIGH' : 'DIVE_LOW';
+    gk.reach = GK_CONSTANTS.DIVE_REACH * skill.reachScale;
   } else {
-    // Verifica se deve ativar saída 1v1 (Sweeper) ou posicionamento clássico de ângulo
-    const sweeperTarget = shouldActivateSweeper(gk, ball, context);
+    // Avalia saída aérea em cruzamento (`CLAIM_CROSS`), saída 1v1 (`SWEEPER`), `TRACK` ou arco bissetriz (`ANGLE` / `SET_READY`)
+    const crossTarget =
+      !threatOnTarget && context?.allowCatchAndDistribute === true
+        ? findClaimableCrossPoint(gk, ball)
+        : null;
+    const atkPos = context?.opponentCarrierPos ?? null;
+    const atkDistToGoalLine = atkPos
+      ? isTop
+        ? atkPos.y - goal.lineY
+        : goal.lineY - atkPos.y
+      : Infinity;
+    // Se o atacante está armando chute fora da pequena área (> 9m), planta os pés em Split-Step em vez de sair correndo!
+    const holdForSplitStep = Boolean(context?.shooterCharging) && atkDistToGoalLine > 9.0;
+    const sweeperTarget =
+      !crossTarget && !threatOnTarget && !holdForSplitStep
+        ? shouldActivateSweeper(gk, ball, context)
+        : null;
+
+    gk.claimingCross = crossTarget !== null;
     gk.sweeperActive = sweeperTarget !== null;
+
+    // Split-step pré-chute somente quando o atacante está efetivamente armando/carregando a finalização
+    const shouldSetPosition =
+      !gk.claimingCross &&
+      !gk.sweeperActive &&
+      !reactedToShot &&
+      Boolean(context?.shooterCharging);
 
     let targetX: number;
     let targetY: number;
 
-    if (sweeperTarget) {
+    if (crossTarget) {
+      targetX = crossTarget.x;
+      targetY = crossTarget.y;
+      gk.intentMode = 'CLAIM_CROSS';
+      gk.setPositionReady = false;
+    } else if (sweeperTarget) {
       targetX = sweeperTarget.x;
       targetY = sweeperTarget.y;
-    } else if (threatOnTarget && prediction) {
-      // Bola na direção do gol mas alcançável de pé: ajusta X para o ponto previsto mantendo o avanço de ângulo
+      gk.intentMode = 'SWEEPER';
+      gk.setPositionReady = false;
+    } else if (reactedToShot && prediction) {
+      // Bola na direção do gol alcançável de pé: ajusta X com precisão para encaixar (`step_catch`)
       targetX = clamp(prediction.x, goal.leftX + 0.55, goal.rightX - 0.55);
-      const distFromGoal = isTop
-        ? Math.max(0, ball.y - goal.lineY)
-        : Math.max(0, goal.lineY - ball.y);
-      const advance = distFromGoal < 18 ? (18 - distFromGoal) * 0.16 : 0;
-      targetY = isTop
-        ? Math.min(GK_CONSTANTS.MAX_Y, GK_CONSTANTS.BASE_Y + advance)
-        : Math.max(
-            PITCH.height - GK_CONSTANTS.MAX_Y,
-            PITCH.height - GK_CONSTANTS.BASE_Y - advance,
-          );
+      const bisector = computeBisectorPosition(ball, isTop);
+      targetY = bisector.y;
+      gk.intentMode = 'TRACK';
+      gk.setPositionReady = false;
     } else {
-      // Fechamento de ângulo suave na bissetriz da bola
-      const clampedBallX = clamp(ball.x, goal.leftX - 4, goal.rightX + 4);
-      const offsetRatio = (clampedBallX - PITCH.centerX) / (PITCH.width * 0.5);
-      const rawTargetX = PITCH.centerX + offsetRatio * (PITCH.goalWidth * 0.42);
-      targetX = clamp(rawTargetX, goal.leftX + 0.65, goal.rightX - 0.65);
+      // Posicionamento no arco da bissetriz do gol
+      const bisector = computeBisectorPosition(ball, isTop);
+      targetX = bisector.x;
+      targetY = bisector.y;
 
-      const distFromGoal = isTop
-        ? Math.max(0, ball.y - goal.lineY)
-        : Math.max(0, goal.lineY - ball.y);
-      const advance = distFromGoal < 18 ? (18 - distFromGoal) * 0.16 : 0;
-      targetY = isTop
-        ? Math.min(GK_CONSTANTS.MAX_Y, GK_CONSTANTS.BASE_Y + advance)
-        : Math.max(
-            PITCH.height - GK_CONSTANTS.MAX_Y,
-            PITCH.height - GK_CONSTANTS.BASE_Y - advance,
-          );
+      const distToBisector = Math.hypot(targetX - gk.x, targetY - gk.y);
+      gk.setPositionReady = shouldSetPosition && distToBisector < 1.15;
+      gk.intentMode = gk.setPositionReady ? 'SET_READY' : 'ANGLE';
     }
 
     const dx = targetX - gk.x;
     const dy = targetY - gk.y;
     const dist = Math.hypot(dx, dy);
 
-    const maxSpd = gk.sweeperActive
-      ? GK_CONSTANTS.SWEEPER_SPEED
-      : GK_CONSTANTS.MOVE_SPEED;
+    // Durante o atraso humano de reação (antes de reagir ao chute) ou em Split-Step, deslocamento lateral é contido
+    const waitingReaction = threatOnTarget && gk.shotReactionTimer > 0;
+    const maxSpd =
+      gk.sweeperActive || gk.claimingCross
+        ? GK_CONSTANTS.SWEEPER_SPEED
+        : waitingReaction
+          ? GK_CONSTANTS.MOVE_SPEED * 0.25
+          : gk.setPositionReady
+            ? GK_CONSTANTS.MOVE_SPEED * 0.45
+            : GK_CONSTANTS.MOVE_SPEED;
+
     let desiredVx = 0;
     let desiredVy = 0;
     if (dist > 0.08) {
-      const desiredSpeed = Math.min(maxSpd, dist * 8.0);
+      const desiredSpeed = Math.min(maxSpd, dist * 7.2);
       desiredVx = (dx / dist) * desiredSpeed;
       desiredVy = (dy / dist) * desiredSpeed;
     }
 
-    const smooth = Math.min(1, 20 * dt);
+    const smooth = Math.min(1, 16 * dt);
     gk.vx += (desiredVx - gk.vx) * smooth;
     gk.vy += (desiredVy - gk.vy) * smooth;
 
@@ -765,7 +1008,7 @@ export function stepGoalkeeper(
     gk.x += gk.vx * dt;
     gk.y += gk.vy * dt;
 
-    // Limite físico fixo na grande área (nunca troca abruptamente -> zero teleporte ao sair do modo sweeper)
+    // Limite físico fixo na grande área (zero teleporte ao sair do modo sweeper/cross)
     if (isTop) {
       gk.y = clamp(gk.y, GK_CONSTANTS.MIN_Y, PITCH.penaltyAreaDepth);
     } else {
@@ -779,26 +1022,39 @@ export function stepGoalkeeper(
     updateGoalkeeperMoveAnim(gk, dt);
   }
 
-  // === MODO 2: CHECAGEM DE DEFESA COM HITBOX DE CÁPSULA NO MERGULHO ===
+  // === MODO 2: CHECAGEM DE DEFESA 2.5D COM HITBOX DE CÁPSULA & PERFIL VERTICAL ===
   const diveProgress = gk.diving
     ? 1 - clamp(gk.diveTimer / Math.max(0.01, gk.diveDuration), 0, 1)
     : 0;
-  // No final da aterrissagem do mergulho o alcance vertical cai; no pico do voo alcança o ângulo
-  const maxHeightNow = gk.diving
-    ? diveProgress > 0.78
-      ? 1.45
-      : GK_CONSTANTS.MAX_SAVE_HEIGHT
-    : GK_CONSTANTS.MAX_SAVE_HEIGHT;
+
+  // Alcance vertical realista:
+  // - Mergulho rasteiro (DIVE_LOW) não pega chute no ângulo superior!
+  // - Mergulho alto (DIVE_HIGH) alcança o ângulo no pico do voo (0.15..0.72), premiando finalizações na gaveta!
+  let maxHeightNow: number = GK_CONSTANTS.MAX_SAVE_HEIGHT;
+  if (gk.diving) {
+    if (gk.diveHeightMode === 'low') {
+      maxHeightNow = diveProgress > 0.78 ? 1.15 : 1.58;
+    } else {
+      maxHeightNow =
+        diveProgress >= 0.14 && diveProgress <= 0.74
+          ? GK_CONSTANTS.MAX_SAVE_HEIGHT
+          : 1.65;
+    }
+  } else if (gk.claimingCross) {
+    // Saída aérea com braços esticados alcança cruzamentos até 2.55m!
+    maxHeightNow = 2.55;
+  }
 
   if (
     gk.saveCooldown <= 0 &&
     ball.inGoal === null &&
     ball.z <= maxHeightNow
   ) {
-    const hitbox = distanceToGoalkeeperHitbox(gk, ball);
+    const hitbox = distanceToGoalkeeperHitbox(gk, ball, skill.reachScale);
+    const scaledReach = hitbox.maxReachRadius * skill.reachScale;
     const ballSpeed = Math.hypot(ball.vx, ball.vy);
     const movingTowardGoal = isTop ? ball.vy < 0 : ball.vy > 0;
-    const withinReach = hitbox.dist <= hitbox.maxReachRadius + ball.radius;
+    const withinReach = hitbox.dist <= scaledReach + ball.radius;
     const insidePenaltyArea =
       Math.abs(gk.x - PITCH.centerX) <= PITCH.penaltyAreaWidth * 0.5 &&
       (isTop ? gk.y <= PITCH.penaltyAreaDepth : gk.y >= PITCH.height - PITCH.penaltyAreaDepth);
@@ -808,15 +1064,15 @@ export function stepGoalkeeper(
 
     if (withinReach && canEngageBall) {
       const allowCatch = context?.allowCatchAndDistribute === true;
-      const sweeperPickup = gk.sweeperActive && ballSpeed < 12.5;
+      const sweeperPickup = (gk.sweeperActive || gk.claimingCross) && ballSpeed < 13.5;
       const canCatchCleanly =
         allowCatch &&
         insidePenaltyArea &&
-        ball.z <= GK_CONSTANTS.CATCH_MAX_HEIGHT &&
+        ball.z <= (gk.claimingCross ? 2.55 : GK_CONSTANTS.CATCH_MAX_HEIGHT) &&
         (sweeperPickup ||
           (!hitbox.fromHands &&
             ballSpeed < GK_CONSTANTS.CATCH_MAX_SPEED &&
-            (!gk.diving || ballSpeed < 14.5)));
+            (!gk.diving || ballSpeed < 16.0)));
 
       if (canCatchCleanly) {
         // Encaixe seguro: goleiro segura a bola para reposição viva!
@@ -825,10 +1081,15 @@ export function stepGoalkeeper(
         gk.holdTimer = 0;
         gk.diving = false;
         gk.sweeperActive = false;
+        gk.claimingCross = false;
+        gk.setPositionReady = false;
+        gk.trackingThreat = false;
+        gk.shotReactionTimer = 0;
         gk.diveDirX = 0;
         gk.vx = 0;
         gk.vy = 0;
-        gk.reach = GK_CONSTANTS.BASE_REACH;
+        gk.intentMode = 'HOLD';
+        gk.reach = GK_CONSTANTS.BASE_REACH * skill.reachScale;
         triggerGoalkeeperActionAnim(gk, wasSweeper ? 'smother' : 'catch', 0.36);
         ball.vx = 0;
         ball.vy = 0;
@@ -858,6 +1119,8 @@ export function stepGoalkeeper(
         ball.y = gk.y + outDirY * (GK_CONSTANTS.BASE_REACH + ball.radius + 0.15);
 
         gk.saveCooldown = 0.55;
+        gk.trackingThreat = false;
+        gk.shotReactionTimer = 0;
         saved = true;
         saveKind = 'parry';
         saveIntensity = clamp(ballSpeed / 26, 0.25, 1.0);

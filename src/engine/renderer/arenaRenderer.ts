@@ -1225,16 +1225,18 @@ function drawTacticalDebugOverlay(
     drawWorldDebugBadge(ctx, actor.x, actor.y - 2.25, ppm, tag, color);
   }
 
-  // 2. Diagnóstico dos dois goleiros (previsão na linha + cápsula de mergulho + estado)
+  // 2. Diagnóstico dos dois goleiros (previsão na linha + cápsula de mergulho + estado M5)
   for (const gk of debug.goalkeepers) {
     const gkColor =
-      gk.intent === 'DIVE'
+      gk.intent === 'DIVE_HIGH' || gk.intent === 'DIVE_LOW'
         ? '#38bdf8'
-        : gk.intent === 'SWEEPER'
+        : gk.intent === 'SWEEPER' || gk.intent === 'CLAIM_CROSS'
           ? '#f97316'
-          : gk.intent === 'HOLD'
-            ? '#4ade80'
-            : '#e2e8f0';
+          : gk.intent === 'SET_READY'
+            ? '#facc15'
+            : gk.intent === 'HOLD'
+              ? '#4ade80'
+              : '#e2e8f0';
 
     if (gk.diveCapsule) {
       const c = gk.diveCapsule;

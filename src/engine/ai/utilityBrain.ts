@@ -252,13 +252,16 @@ export function decideCarrierAction(params: {
       opponents,
     );
     if (shotDecision.shouldShoot) {
-      const distQuality = clamp(1 - (distToAttackGoalY - 6) / 18, 0.2, 1.0);
-      const centralQuality = clamp(1 - Math.abs(carrier.x - PITCH.centerX) / 19, 0.2, 1.0);
-      // Dentro da área (<= 16.5m) finalização tem prioridade altíssima!
-      const inBoxBonus = distToAttackGoalY <= 17.0 ? 0.35 : 0;
-      shootUtility =
-        (0.48 + distQuality * 0.45 + centralQuality * 0.25 + inBoxBonus) *
-        profile.shootWeight;
+      const distQuality = clamp(1 - (distToAttackGoalY - 6) / 18, 0.18, 1.0);
+      const centralQuality = clamp(1 - Math.abs(carrier.x - PITCH.centerX) / 17, 0.18, 1.0);
+      // Dentro da área (<= 18m) finalização tem prioridade altíssima; de fora chuta quando tem ângulo limpo
+      const inBox = distToAttackGoalY <= 18.5;
+      const inBoxBonus = inBox ? 0.46 : 0;
+      shootUtility = Math.max(
+        0,
+        (0.46 + distQuality * 0.44 + centralQuality * 0.28 + inBoxBonus) *
+          profile.shootWeight,
+      );
     }
   }
 

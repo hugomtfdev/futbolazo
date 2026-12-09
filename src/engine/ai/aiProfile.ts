@@ -36,6 +36,14 @@ export interface AiTuningProfile {
   defensiveLineShift: number;
   /** Bônus de utilidade para priorizar passes ao atleta controlado pelo usuário (#9) */
   userPassPriorityBonus: number;
+  /** M5: Atraso humano de reação do goleiro após o chute sair do pé (s) */
+  gkReactionDelaySec: number;
+  /** M5: Fração de leitura da curva Magnus pelo goleiro (0.35..0.85) */
+  gkCurveReadFactor: number;
+  /** M5: Velocidade máxima lateral de mergulho do goleiro (m/s) */
+  gkMaxDiveSpeed: number;
+  /** M5: Fator de alcance da hitbox de defesa do goleiro (0.8..1.15) */
+  gkReachScale: number;
 }
 
 export const DEFAULT_AI_PROFILE: AiTuningProfile = {
@@ -48,12 +56,16 @@ export const DEFAULT_AI_PROFILE: AiTuningProfile = {
   shortPassWeight: 0.94,
   switchPlayWeight: 0.84,
   crossWeight: 1.25,
-  shootWeight: 1.55,
-  maxShotDistance: 26.5,
+  shootWeight: 1.85,
+  maxShotDistance: 26.0,
   pressureRadius: 3.1,
   passSafetyMarginSec: 0.06,
   passPowerScale: 1.0,
   tackleAggression: 0.95,
   defensiveLineShift: 0.0,
   userPassPriorityBonus: 0.28,
+  gkReactionDelaySec: 0.275,
+  gkCurveReadFactor: 0.44,
+  gkMaxDiveSpeed: 4.02,
+  gkReachScale: 0.85,
 };

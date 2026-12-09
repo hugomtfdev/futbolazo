@@ -358,6 +358,7 @@ export class TrainingArenaEngine {
       opponentCarrierPos: this.player.hasBall
         ? { x: this.player.x, y: this.player.y }
         : null,
+      shooterCharging: this.player.isCharging,
       allowCatchAndDistribute: this.drill === 'freeplay',
     });
     if (gkResult.saved) {

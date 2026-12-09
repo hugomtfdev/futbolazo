@@ -212,8 +212,8 @@ export function computeSmartShotDecision(
   const distToGoalLine = isNorth ? carrier.y : PITCH.height - carrier.y;
   const lateralFromCenter = Math.abs(carrier.x - PITCH.centerX);
 
-  const leftCorner: Vec2 = { x: goal.leftX + 1.05, y: goal.lineY };
-  const rightCorner: Vec2 = { x: goal.rightX - 1.05, y: goal.lineY };
+  const leftCorner: Vec2 = { x: goal.leftX + 0.48, y: goal.lineY };
+  const rightCorner: Vec2 = { x: goal.rightX - 0.48, y: goal.lineY };
 
   const leftLane = evaluatePassLane(ballPos, leftCorner, opponents);
   const rightLane = evaluatePassLane(ballPos, rightCorner, opponents);
@@ -227,19 +227,23 @@ export function computeSmartShotDecision(
   const crossBiasLeft = carrier.x > PITCH.centerX ? 0.35 : 0;
   const crossBiasRight = carrier.x < PITCH.centerX ? 0.35 : 0;
 
-  const leftScore = leftGkGap * 0.9 + leftLane.openness * 3.2 + crossBiasLeft;
-  const rightScore = rightGkGap * 0.9 + rightLane.openness * 3.2 + crossBiasRight;
+  const leftScore = leftGkGap * 1.45 + leftLane.openness * 2.8 + crossBiasLeft;
+  const rightScore = rightGkGap * 1.45 + rightLane.openness * 2.8 + crossBiasRight;
 
   const chooseLeft = leftScore >= rightScore;
-  const chosenTarget = chooseLeft ? leftCorner : rightCorner;
   const chosenLane = chooseLeft ? leftLane : rightLane;
 
-  const dir = normalize({
-    x: chosenTarget.x - ballPos.x,
-    y: chosenTarget.y - ballPos.y,
-  });
+  // Variação natural e determinística de precisão da finalização (chute no cantinho vs meia-distância sob pressão)
+  const shotHash = Math.abs(Math.sin(ballPos.x * 12.9898 + ballPos.y * 78.233)) % 1;
+  const pressureSpread = clamp(1 - chosenLane.openness, 0, 1) * 0.48;
+  const distSpread = clamp((distToGoalLine - 10) / 16, 0, 1) * 0.36;
+  const cornerInset = clamp(0.38 + shotHash * (0.56 + pressureSpread + distSpread), 0.38, 1.42);
+  const chosenTarget: Vec2 = {
+    x: chooseLeft ? goal.leftX + cornerInset : goal.rightX - cornerInset,
+    y: goal.lineY,
+  };
 
-  const shotDist = distance(ballPos, chosenTarget);
+  const rawShotDist = distance(ballPos, chosenTarget);
 
   // Verifica se há zagueiro colado na linha de chute bloqueando ambos os cantos
   const bothBlockedClose =
@@ -248,8 +252,8 @@ export function computeSmartShotDecision(
     distToGoalLine > 10.5;
 
   const shouldShoot =
-    distToGoalLine <= 24.5 &&
-    lateralFromCenter <= 17.5 &&
+    distToGoalLine <= 25.0 &&
+    lateralFromCenter <= (distToGoalLine > 19.0 ? 15.0 : 17.0) &&
     (!bothBlockedClose || chosenLane.openness >= 0.35);
 
   // Checa se o goleiro adiantou muito (oportunidade de cavadinha/cobertura)
@@ -258,32 +262,57 @@ export function computeSmartShotDecision(
       ? goalkeeperPos.y - goal.lineY
       : goal.lineY - goalkeeperPos.y
     : 2.0;
-  const useChip = gkAdvance >= 4.8 && shotDist >= 10 && shotDist <= 18.5;
+  const useChip = gkAdvance >= 4.8 && rawShotDist >= 10 && rawShotDist <= 18.5;
 
   let speed: number;
   let loft: number;
   let spin: number;
   let topspin: number;
+  let aimTarget: Vec2 = chosenTarget;
 
   if (useChip) {
-    speed = clamp(18.5 + shotDist * 0.22, 19.5, 23.2);
+    speed = clamp(18.5 + rawShotDist * 0.22, 19.5, 23.2);
     loft = 5.4;
     spin = 0;
     topspin = -0.45;
-  } else if (shotDist <= 15.5) {
-    // Curta distância: finalização rasteira e potente no canto aberto (potência real da perna!)
-    speed = clamp(25.5 + (15.5 - shotDist) * 0.26, 25.5, 29.8);
-    loft = 0.65;
-    // Curva leve para dentro do gol
-    spin = isNorth ? (chooseLeft ? -0.22 : 0.22) : chooseLeft ? 0.22 : -0.22;
-    topspin = 0.35;
+  } else if (rawShotDist <= 16.5) {
+    // Curta/média distância (dentro da área): alterna chute rasteiro seco cruzado e chapada alta no ângulo
+    speed = clamp(27.5 + (16.5 - rawShotDist) * 0.28, 27.5, 32.0);
+    const goHigh = rawShotDist >= 10.5 && Math.abs(carrier.x - PITCH.centerX) <= 5.5;
+    if (goHigh) {
+      const flightT = clamp(rawShotDist / (speed * 0.92), 0.28, 0.65);
+      // Balística real para chegar no ângulo superior (~1.55m-1.90m de altura) sem isolar!
+      const targetZ = 1.65;
+      loft = clamp((targetZ + 0.5 * 14.5 * flightT * flightT) / flightT, 3.4, 6.2);
+      topspin = 0.08;
+    } else {
+      loft = 0.72;
+      topspin = 0.34;
+    }
+    spin = 0;
   } else {
-    // Média distância: chute colocado firme com curva fechando no canto
-    speed = clamp(26.2 + (shotDist - 15) * 0.38, 26.2, 31.2);
-    loft = clamp(1.75 + (shotDist - 15) * 0.08, 1.75, 2.75);
-    spin = isNorth ? (chooseLeft ? -0.38 : 0.38) : chooseLeft ? 0.38 : -0.38;
-    topspin = 0.18;
+    // Média distância (entrada da área): chute colocado com curva compensada mirando o canto
+    speed = clamp(28.2 + (rawShotDist - 16) * 0.35, 28.2, 32.8);
+    const flightT = clamp(rawShotDist / (speed * 0.88), 0.52, 0.88);
+    const goHigh = Math.abs(carrier.x - PITCH.centerX) <= 6.5;
+    const targetZ = goHigh ? 1.65 : 0.75;
+    loft = clamp((targetZ + 0.5 * 14.5 * flightT * flightT) / flightT, 3.2, 6.6);
+    const spinMag = 0.26;
+    const curveDirX = chooseLeft ? -1 : 1;
+    // Compensa o desvio Magnus na mira inicial para que a curva termine exatamente dentro da trave
+    const curveOffset = clamp(0.5 * (spinMag * 0.62 * speed * 0.72) * flightT * flightT, 0.35, 1.3);
+    aimTarget = {
+      x: clamp(chosenTarget.x - curveDirX * curveOffset, goal.leftX + 0.48, goal.rightX - 0.48),
+      y: chosenTarget.y,
+    };
+    spin = curveDirX * (isNorth ? 1 : -1) * spinMag;
+    topspin = 0.1;
   }
+
+  const dir = normalize({
+    x: aimTarget.x - ballPos.x,
+    y: aimTarget.y - ballPos.y,
+  });
 
   return {
     shouldShoot,
@@ -294,7 +323,7 @@ export function computeSmartShotDecision(
       spin,
       topspin,
     },
-    power: clamp(speed / 30, 0.65, 0.94),
+    power: clamp(speed / 30, 0.65, 0.96),
     target: chosenTarget,
   };
 }

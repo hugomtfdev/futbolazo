@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { PITCH } from '@/engine/match/pitch';
 import { createBall, kickBall, stepBallPhysics } from '@/engine/physics/ball';
 import {
+  computeBisectorPosition,
   createGoalkeeper,
   distanceToGoalkeeperHitbox,
   enforceGoalkeeperPossessionBubble,
+  findClaimableCrossPoint,
   GK_CONSTANTS,
   predictBallAtLine,
   resolveGoalkeeperAnim,
@@ -265,5 +267,84 @@ describe('goalkeeper AI 2.0 (Sprint 2.6 — G4)', () => {
 
     triggerGoalkeeperActionAnim(gk, 'drop_kick', 0.38);
     expect(resolveGoalkeeperAnim(gk).action).toBe('drop_kick');
+  });
+
+  it('M5: positions on the goal bisector arc and enters SET_READY split-step when shooter charges', () => {
+    const rightWingPos = computeBisectorPosition({ x: 54, y: 12 }, true);
+    const leftWingPos = computeBisectorPosition({ x: 14, y: 12 }, true);
+    expect(rightWingPos.x).toBeGreaterThan(PITCH.centerX + 0.8);
+    expect(leftWingPos.x).toBeLessThan(PITCH.centerX - 0.8);
+
+    const gkReady = createGoalkeeper('top');
+    const ball = createBall(PITCH.centerX, 14);
+    for (let i = 0; i < 30; i++) {
+      stepGoalkeeper(gkReady, ball, 1 / 60, {
+        opponentCarrierPos: { x: PITCH.centerX, y: 14 },
+        shooterCharging: true,
+      });
+    }
+    expect(gkReady.setPositionReady).toBe(true);
+    expect(gkReady.intentMode).toBe('SET_READY');
+
+    // Quando o chute sai, o goleiro em SET_READY tem reação 25% mais rápida que um desprevenido
+    const gkUnready = createGoalkeeper('top');
+    kickBall(ball, { direction: { x: 0.16, y: -1 }, speed: 28, loft: 1.8, spin: 0 });
+    stepGoalkeeper(gkReady, ball, 1 / 60);
+    stepGoalkeeper(gkUnready, ball, 1 / 60);
+    expect(gkReady.shotReactionTimer).toBeGreaterThan(0);
+    expect(gkReady.shotReactionTimer).toBeLessThan(gkUnready.shotReactionTimer);
+  });
+
+  it('M5: distinguishes DIVE_LOW vs DIVE_HIGH with calibrated diveSpeed after human reaction delay', () => {
+    const gkLow = createGoalkeeper('top');
+    const lowShot = createBall(PITCH.centerX, 15);
+    kickBall(lowShot, { direction: { x: 0.18, y: -1 }, speed: 28, loft: 0.6, spin: 0 });
+
+    for (let i = 0; i < 45; i++) {
+      stepBallPhysics(lowShot, 1 / 60);
+      stepGoalkeeper(gkLow, lowShot, 1 / 60, {
+        skill: { reactionDelaySec: 0.12 },
+      });
+      if (gkLow.diving) break;
+    }
+    expect(gkLow.diving).toBe(true);
+    expect(gkLow.diveHeightMode).toBe('low');
+    expect(gkLow.intentMode).toBe('DIVE_LOW');
+
+    const gkHigh = createGoalkeeper('top');
+    const highShot = createBall(PITCH.centerX, 15);
+    kickBall(highShot, { direction: { x: 0.18, y: -1 }, speed: 27, loft: 6.8, spin: 0 });
+
+    for (let i = 0; i < 45; i++) {
+      stepBallPhysics(highShot, 1 / 60);
+      stepGoalkeeper(gkHigh, highShot, 1 / 60, {
+        skill: { reactionDelaySec: 0.12 },
+      });
+      if (gkHigh.diving) break;
+    }
+    expect(gkHigh.diving).toBe(true);
+    expect(gkHigh.diveHeightMode).toBe('high');
+    expect(gkHigh.intentMode).toBe('DIVE_HIGH');
+  });
+
+  it('M5: detects claimable aerial crosses into the six-yard box and rushes out (CLAIM_CROSS)', () => {
+    const gk = createGoalkeeper('top');
+    const crossBall = createBall(22, 5.2);
+    kickBall(crossBall, {
+      direction: { x: 1, y: 0.05 },
+      speed: 13.5,
+      loft: 7.4,
+      spin: 0,
+    });
+
+    const claimPt = findClaimableCrossPoint(gk, crossBall);
+    expect(claimPt).not.toBeNull();
+    expect(Math.abs(claimPt!.x - PITCH.centerX)).toBeLessThanOrEqual(10.5);
+
+    stepGoalkeeper(gk, crossBall, 1 / 60, {
+      allowCatchAndDistribute: true,
+    });
+    expect(gk.claimingCross).toBe(true);
+    expect(gk.intentMode).toBe('CLAIM_CROSS');
   });
 });

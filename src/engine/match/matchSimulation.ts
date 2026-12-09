@@ -808,12 +808,31 @@ export class MatchSimulation {
       const homeSideList: Vec2[] = this.aiOnly
         ? homeActorsList
         : [this.player, ...homeActorsList];
+      const gkSkill = {
+        reactionDelaySec: this.ai.profile.gkReactionDelaySec,
+        curveReadFactor: this.ai.profile.gkCurveReadFactor,
+        maxDiveSpeed: this.ai.profile.gkMaxDiveSpeed,
+        reachScale: this.ai.profile.gkReachScale,
+      };
+      const homeShooterCharging =
+        (!this.aiOnly && this.player.isCharging) ||
+        (homeCarrierActor !== null &&
+          homeCarrierActor.y <= 17 &&
+          Math.abs(homeCarrierActor.x - PITCH.centerX) <= 14 &&
+          Math.hypot(homeCarrierActor.vx, homeCarrierActor.vy) < 4.5);
+      const awayShooterCharging =
+        awayCarrierActor !== null &&
+        awayCarrierActor.y >= PITCH.height - 17 &&
+        Math.abs(awayCarrierActor.x - PITCH.centerX) <= 14 &&
+        Math.hypot(awayCarrierActor.vx, awayCarrierActor.vy) < 4.5;
 
       const awaySave = stepGoalkeeper(this.awayGoalkeeper, this.ball, dt, {
         allies: awayActorsList,
         opponents: homeSideList,
         opponentCarrierPos: homeCarrierPos,
         allowCatchAndDistribute: allowCatch,
+        shooterCharging: homeShooterCharging,
+        skill: gkSkill,
       });
       const homeSave = stepGoalkeeper(this.homeGoalkeeper, this.ball, dt, {
         allies: homeSideList,
@@ -822,6 +841,8 @@ export class MatchSimulation {
         userPos: this.aiOnly ? null : { x: this.player.x, y: this.player.y },
         userRequestedPass: !this.aiOnly && this.passRequest.activeTimer > 0,
         allowCatchAndDistribute: allowCatch,
+        shooterCharging: awayShooterCharging,
+        skill: gkSkill,
       });
 
       if (awaySave.saved) {

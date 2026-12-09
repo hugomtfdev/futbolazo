@@ -146,8 +146,8 @@ export function stepActorLocomotion(
     actor.vy = 0;
   }
 
-  actor.x = Math.max(1.5, Math.min(PITCH.width - 1.5, actor.x + actor.vx * dt));
-  actor.y = Math.max(1.5, Math.min(PITCH.height - 1.5, actor.y + actor.vy * dt));
+  actor.x = Math.max(0.45, Math.min(PITCH.width - 0.45, actor.x + actor.vx * dt));
+  actor.y = Math.max(0.45, Math.min(PITCH.height - 0.45, actor.y + actor.vy * dt));
 
   // Gestão de stamina da IA
   if (canSprint && speed > actor.maxSpeed * 0.95) {

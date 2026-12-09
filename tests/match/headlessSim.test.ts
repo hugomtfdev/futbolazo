@@ -102,7 +102,7 @@ describe('M1 — Simulador Headless, Telemetria & Raio-X Tático', () => {
     const snap = sim.getTacticalDebugSnapshot();
     expect(snap.actors).toHaveLength(19);
     expect(snap.goalkeepers).toHaveLength(2);
-    expect(snap.goalkeepers[0].intent).toBe('DIVE');
+    expect(['DIVE_LOW', 'DIVE_HIGH']).toContain(snap.goalkeepers[0].intent);
     expect(snap.goalkeepers[0].diveCapsule).not.toBeNull();
     expect(snap.goalkeepers[0].prediction).not.toBeNull();
     expect(snap.goalkeepers[0].prediction?.onTarget).toBe(true);
