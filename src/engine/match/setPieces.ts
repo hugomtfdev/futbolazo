@@ -227,6 +227,9 @@ function resetGoalkeeperForSetPiece(gk: GoalkeeperState, x: number, y: number, l
   gk.diveTimer = 0;
   gk.diveDirX = 0;
   gk.saveCooldown = 0;
+  gk.hasBall = false;
+  gk.holdTimer = 0;
+  gk.sweeperActive = false;
   gk.moveAnimState = 'idle';
   gk.reach = GK_CONSTANTS.BASE_REACH;
   gk.facing = Math.atan2(lookAt.y - y, lookAt.x - x);

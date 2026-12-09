@@ -4,6 +4,15 @@ Registro cronológico das decisões, entregas e aprendizados da nossa dupla indi
 
 ---
 
+## [2026-12-09] — Sprint 2.6 (G4): IA do Goleiro 2.0 (Previsão Física, Cápsula de Mergulho, Encaixe/Reposição & Sweeper 1v1)
+### Entregas Realizadas
+- **Previsão Física Real & Hitbox de Cápsula (`src/engine/ai/goalkeeper.ts`):** `predictBallAtLine` simula a trajetória real da bola até a linha do goleiro integrando efeito Magnus (com leitura humana parcial para que curvas fortes ainda enganem), gravidade, quique, topspin/backspin e altura `z` (evitando mergulhos inúteis em chutes por cima do travessão); `distanceToGoalkeeperHitbox` aplica hitbox de cápsula 2D assimétrica dos pés às mãos estendidas durante o mergulho.
+- **Encaixe vs. Espalmada Lateral, Posse & Reposição Viva (`src/engine/ai/goalkeeper.ts`, `src/engine/match/matchEngine.ts`, `src/engine/match/setPieces.ts`, `src/engine/renderer/arenaRenderer.ts`):** Chutes controláveis na área são encaixados (`hasBall = true`, callout `ENCAIXOU!` + anel de posse), protegidos contra roubo na mão e seguidos de reposição viva (saída curta para lateral/volante livre ou lançamento longo — com resposta antecipada se o usuário pedir a bola com `Espaço`); chutes foguetes ou na ponta dos dedos são espalmados lateralmente para longe do corredor central.
+- **Saída 1v1 (*Sweeper Keeper*):** Quando o atacante entra cara a cara na área sem cobertura de zagueiro (ou há bola livre alcançável na área), o goleiro ativa `sweeperActive` e sai até `14.2m` encurtando o ângulo na bissetriz.
+- **Testes:** 5 novos testes unitários em `tests/match/goalkeeperAi.test.ts` validando todos os pilares da G4 (`79/79` passando).
+
+---
+
 ## [2026-12-09] — Sprint 2.6 (G3): IA dos 21 Jogadores 2.0 (Linha de Passe, Movimentação Sem Bola, Jockey & Finalização)
 ### Entregas Realizadas
 - **Módulo Tático Compartilhado (`src/engine/ai/tactics.ts`):** Análise geométrica de corredor de passe (`evaluatePassLane` e `selectSmartPassTarget`) diferenciando passe rasteiro aberto, lançamento por cima (`lob` com backspin para superar bloqueio intermediário) e passe de desafogo sob pressão; condução com desvio dinâmico de obstáculos (`computeObstacleAvoidanceDribble`); finalização inteligente lendo posicionamento do goleiro e bloqueios de zagueiros (`computeSmartShotDecision` — rasteiro no canto aberto, colocado com curva ou cavadinha se o goleiro sair muito); contenção *jockey* com gatilho de bote (`computeJockeyTarget`) e cobertura inteligente de linha de passe (`computeCoverDefenderTarget`).

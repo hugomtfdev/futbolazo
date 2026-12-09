@@ -20,6 +20,7 @@ import {
 } from '@/engine/match/player';
 import {
   createGoalkeeper,
+  enforceGoalkeeperPossessionBubble,
   stepGoalkeeper,
   type GoalkeeperState,
 } from '@/engine/ai/goalkeeper';
@@ -395,11 +396,13 @@ export class MatchEngine {
       }
 
       const wasUserCarrying = this.player.hasBall;
+      const gkInitiallyHasBall =
+        this.awayGoalkeeper.hasBall || this.homeGoalkeeper.hasBall;
 
-      // 2. IA de companheiros + IA adversária (posse única coordenada)
-      const opponentInitiallyHasBall = this.fieldActors.some(
-        (a) => a.team === 'away' && a.hasBall,
-      );
+      // 2. IA de companheiros + IA adversária (posse única coordenada, respeitando posse do goleiro)
+      const opponentInitiallyHasBall =
+        gkInitiallyHasBall ||
+        this.fieldActors.some((a) => a.team === 'away' && a.hasBall);
 
       const teammateResult = canControlPlayer
         ? stepTeammateAi(
@@ -436,24 +439,25 @@ export class MatchEngine {
         this.spawnGrassBurst(this.ball.x, this.ball.y, 5);
       }
 
-      const opponentResult = canControlPlayer
-        ? stepOpponentAi(
-            this.fieldActors,
-            this.player,
-            this.ball,
-            dt,
-            this.pendingUserTackle,
-            { x: this.homeGoalkeeper.x, y: this.homeGoalkeeper.y },
-          )
-        : {
-            activeActorIds: new Set<string>(),
-            carrierId: null,
-            kicked: false,
-            kickPower: 0,
-            kickKind: null,
-            tackledBy: null,
-            intercepted: false,
-          };
+      const opponentResult =
+        canControlPlayer && !gkInitiallyHasBall
+          ? stepOpponentAi(
+              this.fieldActors,
+              this.player,
+              this.ball,
+              dt,
+              this.pendingUserTackle,
+              { x: this.homeGoalkeeper.x, y: this.homeGoalkeeper.y },
+            )
+          : {
+              activeActorIds: new Set<string>(),
+              carrierId: null,
+              kicked: false,
+              kickPower: 0,
+              kickKind: null,
+              tackledBy: null,
+              intercepted: false,
+            };
 
       if (opponentResult.tackledBy === 'user') {
         this.recordStat('tackle_won');
@@ -558,7 +562,7 @@ export class MatchEngine {
             curveSetting: this.curveSetting,
           },
           dt,
-          aiHasBall,
+          aiHasBall || gkInitiallyHasBall,
         );
 
         if (!wasUserCarrying && this.player.hasBall) {
@@ -640,7 +644,7 @@ export class MatchEngine {
       this.pendingUserTackle = false;
 
       // 4. Física 2.5D da bola (sub-stepping), bloqueios/desvios em corpos e gols (Norte e Sul)
-      if (simulateBallAndGks && !this.player.hasBall && !aiHasBall) {
+      if (simulateBallAndGks && !this.player.hasBall && !aiHasBall && !gkInitiallyHasBall) {
         const prevBallPos: Vec2 = { x: this.ball.x, y: this.ball.y };
         const events = stepBallPhysics(this.ball, dt);
         for (const evt of events) {
@@ -685,30 +689,102 @@ export class MatchEngine {
         }
       }
 
-      // 5. Ambos os goleiros (visitante no Gol Norte + casa no Gol Sul)
+      // 5. Ambos os goleiros 2.0 (previsão física, encaixe vs espalmada, reposição viva e sweeper 1v1)
       if (simulateBallAndGks) {
-        const awaySave = stepGoalkeeper(this.awayGoalkeeper, this.ball, dt);
-        const homeSave = stepGoalkeeper(this.homeGoalkeeper, this.ball, dt);
+        const homeActorsList = this.fieldActors.filter((a) => a.team === 'home');
+        const awayActorsList = this.fieldActors.filter((a) => a.team === 'away');
+        const homeCarrierActor = homeActorsList.find((a) => a.hasBall) ?? null;
+        const awayCarrierActor = awayActorsList.find((a) => a.hasBall) ?? null;
+
+        const homeCarrierPos: Vec2 | null = this.player.hasBall
+          ? { x: this.player.x, y: this.player.y }
+          : homeCarrierActor
+            ? { x: homeCarrierActor.x, y: homeCarrierActor.y }
+            : null;
+        const awayCarrierPos: Vec2 | null = awayCarrierActor
+          ? { x: awayCarrierActor.x, y: awayCarrierActor.y }
+          : null;
+
+        const allowCatch = this.rules.phase === 'playing';
+
+        const awaySave = stepGoalkeeper(this.awayGoalkeeper, this.ball, dt, {
+          allies: awayActorsList,
+          opponents: [this.player, ...homeActorsList],
+          opponentCarrierPos: homeCarrierPos,
+          allowCatchAndDistribute: allowCatch,
+        });
+        const homeSave = stepGoalkeeper(this.homeGoalkeeper, this.ball, dt, {
+          allies: [this.player, ...homeActorsList],
+          opponents: awayActorsList,
+          opponentCarrierPos: awayCarrierPos,
+          userPos: { x: this.player.x, y: this.player.y },
+          userRequestedPass: this.passRequest.activeTimer > 0,
+          allowCatchAndDistribute: allowCatch,
+        });
+
         if (awaySave.saved) {
           if (this.pendingUserAction?.kind === 'shot') {
             this.recordStat('shot_on_target');
             this.pendingUserAction = null;
+          }
+          // Qualquer defesa ou abafa 1v1 do goleiro quebra imediatamente a posse do atacante
+          if (this.player.hasBall) {
+            this.player.hasBall = false;
+            this.player.kickCooldown = Math.max(this.player.kickCooldown, 0.45);
+          }
+          for (const a of this.fieldActors) {
+            if (a.hasBall) {
+              a.hasBall = false;
+              a.kickCooldown = Math.max(a.kickCooldown, 0.45);
+            }
           }
           this.lastTouchTeam = 'away';
           this.lastTouchActor = 'away_gk';
           this.userAssistWindow = null;
         }
         if (homeSave.saved) {
+          if (this.player.hasBall) {
+            this.player.hasBall = false;
+            this.player.kickCooldown = Math.max(this.player.kickCooldown, 0.45);
+          }
+          for (const a of this.fieldActors) {
+            if (a.hasBall) {
+              a.hasBall = false;
+              a.kickCooldown = Math.max(a.kickCooldown, 0.45);
+            }
+          }
           this.lastTouchTeam = 'home';
           this.lastTouchActor = 'home_gk';
           this.userAssistWindow = null;
         }
         if (awaySave.saved || homeSave.saved) {
           const intensity = Math.max(awaySave.saveIntensity, homeSave.saveIntensity);
+          const wasCatch = awaySave.saveKind === 'catch' || homeSave.saveKind === 'catch';
           this.sound.playSave(intensity);
-          this.triggerShake(0.14, 3.5);
-          this.spawnSparks(this.ball.x, this.ball.y, '#38bdf8', 10);
-          this.showCallout('DEFENDEU!', 'Grande defesa do goleiro', '#38bdf8', 1.1);
+          if (!wasCatch) {
+            this.triggerShake(0.14, 3.5);
+          }
+          this.spawnSparks(this.ball.x, this.ball.y, '#38bdf8', wasCatch ? 6 : 10);
+          this.showCallout(
+            wasCatch ? 'ENCAIXOU!' : 'DEFENDEU!',
+            wasCatch ? 'Defesa segura do goleiro' : 'Grande defesa do goleiro',
+            '#38bdf8',
+            1.05,
+          );
+        }
+
+        if (awaySave.distributed) {
+          this.sound.playKick(awaySave.distributePower);
+          this.spawnGrassBurst(this.ball.x, this.ball.y, 5);
+          this.lastTouchTeam = 'away';
+          this.lastTouchActor = 'away_gk';
+        }
+        if (homeSave.distributed) {
+          this.sound.playKick(homeSave.distributePower);
+          this.spawnGrassBurst(this.ball.x, this.ball.y, 5);
+          this.lastTouchTeam = 'home';
+          this.lastTouchActor = 'home_gk';
+          this.passRequest.activeTimer = 0;
         }
       }
 
@@ -725,14 +801,22 @@ export class MatchEngine {
         const currentAiCarrier = this.fieldActors.find((a) => a.hasBall) ?? null;
         const possessionTeam: TeamSide | null = this.player.hasBall
           ? 'home'
-          : currentAiCarrier
-            ? currentAiCarrier.team
-            : this.lastTouchTeam;
+          : this.homeGoalkeeper.hasBall
+            ? 'home'
+            : this.awayGoalkeeper.hasBall
+              ? 'away'
+              : currentAiCarrier
+                ? currentAiCarrier.team
+                : this.lastTouchTeam;
         const carrierPos: Vec2 | null = this.player.hasBall
           ? { x: this.player.x, y: this.player.y }
-          : currentAiCarrier
-            ? { x: currentAiCarrier.x, y: currentAiCarrier.y }
-            : { x: this.ball.x, y: this.ball.y };
+          : this.homeGoalkeeper.hasBall
+            ? { x: this.homeGoalkeeper.x, y: this.homeGoalkeeper.y }
+            : this.awayGoalkeeper.hasBall
+              ? { x: this.awayGoalkeeper.x, y: this.awayGoalkeeper.y }
+              : currentAiCarrier
+                ? { x: currentAiCarrier.x, y: currentAiCarrier.y }
+                : { x: this.ball.x, y: this.ball.y };
         const carrierId = this.player.hasBall
           ? 'user'
           : currentAiCarrier?.id ?? null;
@@ -757,11 +841,27 @@ export class MatchEngine {
         }
       }
 
-      // 6.5. Colisão física corpo-a-corpo (ombro-a-ombro entre os 22 atletas)
+      // 6.5. Colisão física corpo-a-corpo (ombro-a-ombro entre os 22 atletas) + proteção de posse do goleiro
       if (this.rules.phase === 'playing') {
         const bodies = this.collectPhysicsBodies();
         resolveBodyCollisions(bodies, 2);
         this.applyPhysicsBodies(bodies);
+
+        if (this.awayGoalkeeper.hasBall) {
+          enforceGoalkeeperPossessionBubble(this.awayGoalkeeper, this.player);
+          for (const a of this.fieldActors) {
+            if (a.team === 'home') {
+              enforceGoalkeeperPossessionBubble(this.awayGoalkeeper, a);
+            }
+          }
+        }
+        if (this.homeGoalkeeper.hasBall) {
+          for (const a of this.fieldActors) {
+            if (a.team === 'away') {
+              enforceGoalkeeperPossessionBubble(this.homeGoalkeeper, a);
+            }
+          }
+        }
       }
     }
 

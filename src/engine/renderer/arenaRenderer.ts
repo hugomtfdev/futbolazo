@@ -638,6 +638,18 @@ function drawGoalkeeper(
   time: number,
   kit: KitPalette = KIT_GOALKEEPER,
 ): void {
+  if (gk.hasBall) {
+    ctx.save();
+    ctx.strokeStyle =
+      gk.side === 'bottom'
+        ? 'rgba(56, 189, 248, 0.85)'
+        : 'rgba(239, 68, 68, 0.82)';
+    ctx.lineWidth = 0.12;
+    ctx.beginPath();
+    ctx.arc(gk.x, gk.y + 0.08, 0.92, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
   const { action, frame } = resolveGoalkeeperAnim(gk);
   const gkFacing: 'S' | 'N' = gk.side === 'top' ? 'S' : 'N';
   const mappedAction = mapGoalkeeperActionForFacing(action, gkFacing);

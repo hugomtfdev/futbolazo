@@ -17,6 +17,7 @@ import {
 } from '@/engine/match/player';
 import {
   createGoalkeeper,
+  enforceGoalkeeperPossessionBubble,
   resolveWallCollisions,
   stepGoalkeeper,
   type GoalkeeperState,
@@ -273,6 +274,8 @@ export class TrainingArenaEngine {
       (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0) -
       (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0);
 
+    const gkHasBall = this.goalkeeper.hasBall;
+
     const playerResult = stepPlayer(
       this.player,
       this.ball,
@@ -292,6 +295,7 @@ export class TrainingArenaEngine {
         curveSetting: this.curveSetting,
       },
       dt,
+      gkHasBall,
     );
 
     this.pendingReleaseShot = false;
@@ -319,7 +323,7 @@ export class TrainingArenaEngine {
       }
     }
 
-    if (!this.player.hasBall) {
+    if (!this.player.hasBall && !gkHasBall) {
       const events = stepBallPhysics(this.ball, dt);
       for (const evt of events) {
         if (evt.type === 'bounce') {
@@ -340,17 +344,39 @@ export class TrainingArenaEngine {
       }
     }
 
-    const gkResult = stepGoalkeeper(this.goalkeeper, this.ball, dt);
+    const gkResult = stepGoalkeeper(this.goalkeeper, this.ball, dt, {
+      allies: [{ x: this.player.x, y: Math.max(24, this.player.y) }],
+      opponentCarrierPos: this.player.hasBall
+        ? { x: this.player.x, y: this.player.y }
+        : null,
+      allowCatchAndDistribute: this.drill === 'freeplay',
+    });
     if (gkResult.saved) {
+      if (this.player.hasBall) {
+        this.player.hasBall = false;
+        this.player.kickCooldown = Math.max(this.player.kickCooldown, 0.45);
+      }
+      const wasCatch = gkResult.saveKind === 'catch';
       this.sound.playSave(gkResult.saveIntensity);
       this.saves += 1;
       if (this.shotInFlight) {
         this.streak = 0;
         this.shotInFlight = false;
       }
-      this.triggerShake(0.14, 3.5);
-      this.spawnSparks(this.ball.x, this.ball.y, '#38bdf8', 10);
-      this.showCallout('DEFENDEU!', 'Belo reflexo do goleiro', '#38bdf8', 1.2);
+      if (!wasCatch) {
+        this.triggerShake(0.14, 3.5);
+      }
+      this.spawnSparks(this.ball.x, this.ball.y, '#38bdf8', wasCatch ? 6 : 10);
+      this.showCallout(
+        wasCatch ? 'ENCAIXOU!' : 'DEFENDEU!',
+        wasCatch ? 'Defesa segura do goleiro' : 'Belo reflexo do goleiro',
+        '#38bdf8',
+        1.1,
+      );
+    }
+    if (gkResult.distributed) {
+      this.sound.playKick(gkResult.distributePower);
+      this.spawnGrassBurst(this.ball.x, this.ball.y, 5);
     }
 
     // Colisão corpo-a-corpo do jogador contra goleiro e barreira na Arena de Treino
@@ -392,6 +418,10 @@ export class TrainingArenaEngine {
     this.player.y = arenaBodies[0].y;
     this.player.vx = arenaBodies[0].vx;
     this.player.vy = arenaBodies[0].vy;
+
+    if (this.goalkeeper.hasBall) {
+      enforceGoalkeeperPossessionBubble(this.goalkeeper, this.player);
+    }
 
     const ballSpeed = Math.hypot(this.ball.vx, this.ball.vy);
     if (this.autoResetTimer > 0) {

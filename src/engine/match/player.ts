@@ -600,6 +600,13 @@ export function stepPlayer(
   if (blockBallControl || isLunging) {
     player.hasBall = false;
     player.firstTouchTimer = 0;
+    if (blockBallControl) {
+      player.isCharging = false;
+      player.chargeTime = 0;
+      player.isChargingPass = false;
+      player.passChargeTime = 0;
+      player.bufferedAction = null;
+    }
   } else if (
     player.kickCooldown <= 0 &&
     ball.inGoal === null &&
