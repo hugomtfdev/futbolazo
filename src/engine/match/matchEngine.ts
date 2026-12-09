@@ -26,7 +26,7 @@ import {
   type FloatingCallout,
   type Particle,
 } from '@/engine/renderer/arenaRenderer';
-import { SoundEngine } from '@/audio/soundEngine';
+import { SoundEngine, type KickSoundVariant } from '@/audio/soundEngine';
 import { type Vec2 } from '@/engine/physics/vector2';
 
 export interface MatchClubInfo {
@@ -43,7 +43,7 @@ export interface MatchHudSnapshot {
   half: 1 | 2;
   displayMinute: number;
   phase: MatchPhase;
-  setPiece: { kind: SetPieceKind; team: TeamSide } | null;
+  setPiece: { kind: SetPieceKind; team: TeamSide; userIsTaker?: boolean } | null;
   stats: PlayerMatchStats;
   stamina: number;
   curveSetting: number;
@@ -109,6 +109,7 @@ export class MatchEngine {
   private netImpactTopX = PITCH.centerX;
   private netImpactBottomX = PITCH.centerX;
   private celebrationTimer = 0;
+  private hitstopTimer = 0;
 
   // Debug tático (F3)
   private tacticalDebugEnabled = false;
@@ -186,6 +187,7 @@ export class MatchEngine {
     this.netRippleTop = 0;
     this.netRippleBottom = 0;
     this.celebrationTimer = 0;
+    this.hitstopTimer = 0;
     this.clearPendingInputs();
     this.camera.x = PITCH.centerX;
     this.camera.y = PITCH.centerY - 2;
@@ -269,6 +271,17 @@ export class MatchEngine {
     if (rawDelta > 0.001 && rawDelta < 0.25) {
       const instantFps = 1 / rawDelta;
       this.smoothedFps = this.smoothedFps * 0.9 + instantFps * 0.1;
+    }
+
+    // Hitstop cinético sutil (pausa a simulação por 25–65ms em impactos épicos mantendo tremor e render)
+    if (this.hitstopTimer > 0) {
+      this.hitstopTimer = Math.max(0, this.hitstopTimer - rawDt);
+      if (this.camera.shakeTime > 0) {
+        this.camera.shakeTime = Math.max(0, this.camera.shakeTime - rawDt * 0.45);
+      }
+      this.render();
+      this.rafId = requestAnimationFrame(this.loop);
+      return;
     }
 
     this.accumulator += rawDt;
@@ -394,12 +407,17 @@ export class MatchEngine {
           break;
         case 'post_hit':
           this.sound.playPostHit(evt.intensity);
-          this.triggerShake(0.22, 5 * evt.intensity);
-          this.spawnSparks(evt.x, evt.y, '#f8fafc', 12);
+          this.sound.playCrowdReaction('ooh');
+          if (evt.intensity >= 0.45) {
+            this.triggerHitstop(0.055);
+          }
+          this.triggerShake(0.24, 5.4 * evt.intensity);
+          this.spawnSparks(evt.x, evt.y, '#f8fafc', 14);
           this.showCallout('NA TRAVE!', 'Quase gol!', '#facc15', 1.2);
           break;
         case 'goal': {
           this.sound.playGoal();
+          this.triggerHitstop(0.065);
           this.celebrationTimer = 2.2;
           if (evt.side === 'top') {
             this.netRippleTop = 1.0;
@@ -433,20 +451,30 @@ export class MatchEngine {
             this.triggerShake(0.08, 2.0 * evt.intensity);
           }
           break;
-        case 'kick':
-          this.sound.playKick(evt.power);
+        case 'kick': {
+          const soundVariant = this.resolveKickSoundVariant(
+            evt.kind,
+            evt.shotStyle,
+            evt.power,
+          );
+          this.sound.playKick(evt.power, soundVariant);
+          if (evt.actor === 'user' && evt.kind === 'shot' && evt.power >= 0.85) {
+            this.triggerHitstop(0.026);
+            this.triggerShake(0.08, 1.8);
+          }
           this.spawnGrassBurst(
             evt.x,
             evt.y,
             evt.kind === 'header' ? 8 : evt.actor === 'user' ? 6 : 5,
           );
           break;
+        }
         case 'first_touch':
           this.sound.playBounce(0.28);
           this.spawnGrassBurst(evt.x, evt.y, 4);
           break;
         case 'knock_on':
-          this.sound.playKick(0.32);
+          this.sound.playKick(0.32, 'pass');
           this.spawnGrassBurst(evt.x, evt.y, 7);
           break;
         case 'feint':
@@ -454,19 +482,41 @@ export class MatchEngine {
           this.spawnGrassBurst(evt.x, evt.y, 9);
           break;
         case 'tackle_started':
-          this.sound.playBounce(evt.kind === 'slide' ? 0.62 : 0.45);
+          this.sound.playTackle(evt.kind, false);
           this.spawnGrassBurst(evt.x, evt.y, evt.kind === 'slide' ? 14 : 8);
           break;
         case 'tackle_won':
-          this.sound.playSave(0.55);
+          this.sound.playTackle('stand', true);
           this.spawnGrassBurst(evt.x, evt.y, 7);
           if (evt.by === 'away' || evt.by === 'user') {
             this.triggerShake(0.1, 2.2);
           }
           break;
+        case 'foul':
+          this.sound.playTackle(evt.severe ? 'slide' : 'stand', true);
+          this.sound.playWhistle(evt.kind === 'penalty' ? 'penalty' : 'foul');
+          if (evt.offendingTeam === 'home') {
+            this.sound.playCrowdReaction('boo');
+          } else if (evt.kind === 'penalty') {
+            this.sound.playCrowdReaction('ooh');
+          }
+          this.triggerHitstop(evt.kind === 'penalty' ? 0.06 : 0.048);
+          this.triggerShake(0.16, evt.severe ? 3.8 : 2.6);
+          this.spawnSparks(
+            evt.x,
+            evt.y,
+            evt.kind === 'penalty' ? '#facc15' : '#f87171',
+            10,
+          );
+          shouldEmitHud = true;
+          break;
         case 'gk_save': {
           const wasCatch = evt.kind === 'catch';
-          this.sound.playSave(evt.intensity);
+          this.sound.playSave(evt.intensity, evt.kind);
+          if (!wasCatch && evt.intensity >= 0.65) {
+            this.triggerHitstop(0.042);
+            this.sound.playCrowdReaction('ooh');
+          }
           if (!wasCatch) {
             this.triggerShake(0.14, 3.5);
           }
@@ -480,12 +530,14 @@ export class MatchEngine {
           break;
         }
         case 'gk_distribute':
-          this.sound.playKick(evt.power);
+          this.sound.playKick(evt.power, evt.power > 0.65 ? 'shot_power' : 'pass');
           this.spawnGrassBurst(evt.x, evt.y, 5);
           break;
         case 'set_piece_start': {
           this.clearPendingInputs();
-          this.sound.playWhistle('short');
+          if (evt.kind !== 'free_kick' && evt.kind !== 'penalty') {
+            this.sound.playWhistle('short');
+          }
           const clubName =
             evt.team === 'home' ? DEFAULT_HOME_CLUB.name : DEFAULT_AWAY_CLUB.name;
           const color = evt.team === 'home' ? '#4ade80' : '#f87171';
@@ -507,6 +559,26 @@ export class MatchEngine {
               evt.team === 'home' ? '#facc15' : '#f87171',
               1.35,
             );
+          } else if (evt.kind === 'free_kick') {
+            this.showCallout(
+              'FALTA!',
+              evt.userIsTaker
+                ? 'Sua cobrança! Esq. chuta c/ curva (Q/E) • Dir. toca curto'
+                : evt.team === 'home'
+                  ? `${clubName} • Espaço para pedir a bola`
+                  : `${clubName} na cobrança de falta`,
+              evt.team === 'home' ? '#facc15' : '#f87171',
+              evt.userIsTaker ? 2.2 : 1.35,
+            );
+          } else if (evt.kind === 'penalty') {
+            this.showCallout(
+              'PÊNALTI!',
+              evt.userIsTaker
+                ? 'Na marca da cal! Mire no canto e chute (Botão Esq.)'
+                : `${clubName} vai cobrar a penalidade!`,
+              '#facc15',
+              evt.userIsTaker ? 2.4 : 1.5,
+            );
           } else {
             this.showCallout(
               'TIRO DE META',
@@ -520,13 +592,22 @@ export class MatchEngine {
           shouldEmitHud = true;
           break;
         }
-        case 'set_piece_execute':
-          this.sound.playKick(evt.power);
+        case 'set_piece_execute': {
+          const variant: KickSoundVariant =
+            evt.kind === 'throw_in'
+              ? 'throw_in'
+              : evt.kickKind === 'shot'
+                ? this.resolveKickSoundVariant('shot', evt.shotStyle, evt.power)
+                : evt.kickKind === 'lob_pass'
+                  ? 'lob_pass'
+                  : 'pass';
+          this.sound.playKick(evt.power, variant);
           if (evt.kind !== 'throw_in') {
             this.spawnGrassBurst(evt.x, evt.y, 7);
           }
           shouldEmitHud = true;
           break;
+        }
         case 'stat_recorded':
           shouldEmitHud = true;
           break;
@@ -555,18 +636,28 @@ export class MatchEngine {
     this.cameraLookAheadX += (clampedLookX - this.cameraLookAheadX) * lookSmooth;
     this.cameraLookAheadY += (clampedLookY - this.cameraLookAheadY) * lookSmooth;
 
-    const targetX = this.sim.activeSetPiece
-      ? this.sim.player.x * 0.45 + this.sim.ball.x * 0.45 + PITCH.centerX * 0.1
-      : this.sim.player.x * 0.58 +
+    const sp = this.sim.activeSetPiece;
+    let targetX: number;
+    let targetY: number;
+    if (sp && (sp.kind === 'free_kick' || sp.kind === 'penalty')) {
+      const targetGoalY = sp.team === 'home' ? 0 : PITCH.height;
+      targetX = sp.spot.x * 0.55 + PITCH.centerX * 0.45;
+      targetY = sp.spot.y * 0.62 + targetGoalY * 0.38;
+    } else if (sp) {
+      targetX = this.sim.player.x * 0.45 + this.sim.ball.x * 0.45 + PITCH.centerX * 0.1;
+      targetY = this.sim.player.y * 0.48 + this.sim.ball.y * 0.52 - 2.0;
+    } else {
+      targetX =
+        this.sim.player.x * 0.58 +
         this.sim.ball.x * 0.27 +
         PITCH.centerX * 0.15 +
         this.cameraLookAheadX;
-    const targetY = this.sim.activeSetPiece
-      ? this.sim.player.y * 0.48 + this.sim.ball.y * 0.52 - 2.0
-      : this.sim.player.y * 0.6 +
+      targetY =
+        this.sim.player.y * 0.6 +
         this.sim.ball.y * 0.4 -
         3.2 +
         this.cameraLookAheadY;
+    }
 
     const smooth = Math.min(1, 5.6 * dt);
     this.camera.x += (targetX - this.camera.x) * smooth;
@@ -632,8 +723,11 @@ export class MatchEngine {
             spot: sp.spot,
             progress: Math.min(1, sp.elapsed / Math.max(0.01, sp.duration)),
             canTriggerEarly:
+              !sp.userIsTaker &&
               sp.team === 'home' &&
               sp.elapsed >= SET_PIECE_CONSTANTS.MIN_EARLY_TRIGGER,
+            userIsTaker: sp.userIsTaker,
+            isDirectFreeKick: sp.isDirectFreeKick,
           }
         : null,
       tacticalDebug: this.tacticalDebugEnabled ? this.lastTacticalSnapshot : null,
@@ -663,6 +757,7 @@ export class MatchEngine {
         ? {
             kind: this.sim.activeSetPiece.kind,
             team: this.sim.activeSetPiece.team,
+            userIsTaker: this.sim.activeSetPiece.userIsTaker,
           }
         : null,
       stats: snapshotPlayerMatchStats(this.sim.playerStats),
@@ -686,6 +781,23 @@ export class MatchEngine {
             }
           : null,
     });
+  }
+
+  private triggerHitstop(duration: number): void {
+    this.hitstopTimer = Math.max(this.hitstopTimer, duration);
+  }
+
+  private resolveKickSoundVariant(
+    kind: 'pass' | 'shot' | 'lob_pass' | 'header',
+    shotStyle: ShotStyle | undefined,
+    power: number,
+  ): KickSoundVariant {
+    if (kind === 'header') return 'header';
+    if (kind === 'lob_pass') return 'lob_pass';
+    if (kind === 'pass') return 'pass';
+    if (shotStyle === 'chip') return 'shot_chip';
+    if (shotStyle === 'low') return 'shot_low';
+    return power >= 0.78 ? 'shot_power' : 'shot_normal';
   }
 
   private triggerShake(duration: number, intensity: number): void {
@@ -813,9 +925,15 @@ export class MatchEngine {
         this.sim.rules.phase === 'set_piece' &&
         this.sim.activeSetPiece?.team === 'home'
       ) {
-        this.pendingEarlySetPiece = true;
-        if (this.sim.requestPass()) {
-          this.sound.playCallForPass();
+        if (this.sim.activeSetPiece.userIsTaker) {
+          if (this.sim.activeSetPiece.kind === 'free_kick') {
+            this.pendingQuickPass = true;
+          }
+        } else {
+          this.pendingEarlySetPiece = true;
+          if (this.sim.requestPass()) {
+            this.sound.playCallForPass();
+          }
         }
       } else if (this.sim.rules.phase === 'playing') {
         if (this.sim.player.hasBall) {
@@ -841,7 +959,16 @@ export class MatchEngine {
 
   private handleMouseDown = (e: MouseEvent): void => {
     if (this.sim.rules.phase === 'set_piece') {
-      if (e.button === 0 && this.sim.activeSetPiece?.team === 'home') {
+      const sp = this.sim.activeSetPiece;
+      if (sp?.userIsTaker) {
+        if (e.button === 0) {
+          this.leftMouseDown = true;
+        } else if (e.button === 2 && sp.kind === 'free_kick') {
+          this.rightMouseDown = true;
+        }
+        return;
+      }
+      if (e.button === 0 && sp?.team === 'home') {
         this.pendingEarlySetPiece = true;
         if (this.sim.requestPass()) {
           this.sound.playCallForPass();

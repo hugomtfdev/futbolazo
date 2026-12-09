@@ -1,6 +1,7 @@
 import { PITCH } from '@/engine/match/pitch';
 import {
   createBall,
+  kickBall,
   stepBallPhysics,
   type BallState,
 } from '@/engine/physics/ball';
@@ -28,6 +29,7 @@ import {
   createMatchFieldActors,
   resetActorsToKickoff,
   USER_STRIKER_KICKOFF,
+  USER_STRIKER_KICKOFF_DEFEND,
   type MatchFieldActor,
 } from '@/engine/ai/formations';
 import {
@@ -51,16 +53,20 @@ import {
   type TeamSide,
 } from '@/engine/match/matchRules';
 import {
+  createFoulDecision,
   createSetPieceSetup,
   detectOutOfBounds,
   enforceSetPiecePlayerConstraints,
   executeSetPieceDelivery,
+  executeUserSetPieceKick,
   SET_PIECE_CONSTANTS,
   stepSetPieceActors,
   type OutOfBoundsDecision,
   type SetPieceKind,
   type SetPieceState,
 } from '@/engine/match/setPieces';
+import { normalize, type Vec2 } from '@/engine/physics/vector2';
+import { angleToDir8 } from '@/engine/renderer/animator';
 import {
   classifyUserKick,
   createPlayerMatchStats,
@@ -72,7 +78,6 @@ import {
   buildTacticalDebugSnapshot,
   type TacticalDebugSnapshot,
 } from '@/engine/ai/tacticalDebug';
-import { type Vec2 } from '@/engine/physics/vector2';
 
 export type MatchControlMode = 'human' | 'ai_vs_ai';
 
@@ -156,6 +161,7 @@ export type MatchSimEvent =
       team: TeamSide;
       actor: MatchActorId;
       kind: 'pass' | 'shot' | 'lob_pass' | 'header';
+      shotStyle?: ShotStyle;
       power: number;
       x: number;
       y: number;
@@ -166,6 +172,15 @@ export type MatchSimEvent =
   | { type: 'tackle_started'; kind: 'stand' | 'slide'; x: number; y: number }
   | { type: 'tackle_won'; by: 'away' | 'home' | 'user'; x: number; y: number }
   | { type: 'interception'; team: TeamSide; x: number; y: number }
+  | {
+      type: 'foul';
+      team: TeamSide;
+      offendingTeam: TeamSide;
+      kind: 'free_kick' | 'penalty';
+      x: number;
+      y: number;
+      severe: boolean;
+    }
   | {
       type: 'gk_save';
       side: 'top' | 'bottom';
@@ -183,12 +198,19 @@ export type MatchSimEvent =
       x: number;
       y: number;
     }
-  | { type: 'set_piece_start'; kind: SetPieceKind; team: TeamSide }
+  | {
+      type: 'set_piece_start';
+      kind: SetPieceKind;
+      team: TeamSide;
+      userIsTaker?: boolean;
+    }
   | {
       type: 'set_piece_execute';
       kind: SetPieceKind;
       team: TeamSide;
       power: number;
+      kickKind?: 'shot' | 'pass' | 'lob_pass';
+      shotStyle?: ShotStyle;
       x: number;
       y: number;
     }
@@ -230,6 +252,7 @@ export class MatchSimulation {
   public pendingUserAction: { kind: 'pass' | 'shot'; age: number } | null = null;
   public userAssistWindow: { timer: number } | null = null;
   public userInterceptCooldown = 0;
+  public foulCooldown = 0;
   public passAssistTarget: PassAssistTarget | null = null;
   public elapsedTime = 0;
 
@@ -296,38 +319,50 @@ export class MatchSimulation {
   public setupKickoffPositions(): void {
     this.ball = createBall(PITCH.centerX, PITCH.centerY);
     const savedStamina = this.player ? this.player.stamina : 100;
-    this.player = createPlayer(USER_STRIKER_KICKOFF.x, USER_STRIKER_KICKOFF.y);
+    const kickoffTeam = this.rules.kickoffTeam;
+    const userPos =
+      kickoffTeam === 'home' ? USER_STRIKER_KICKOFF : USER_STRIKER_KICKOFF_DEFEND;
+    this.player = createPlayer(userPos.x, userPos.y);
     this.player.jerseyNumber = 9;
     this.player.stamina =
       this.rules.half === 1 && this.rules.halfElapsedSeconds === 0
         ? 100
         : savedStamina;
-    this.player.facing = -Math.PI / 2;
+    this.player.facing = Math.atan2(
+      PITCH.centerY - this.player.y,
+      PITCH.centerX - this.player.x,
+    );
+    this.player.facingDir8 = angleToDir8(this.player.facing);
 
     this.awayGoalkeeper = createGoalkeeper('top');
     this.homeGoalkeeper = createGoalkeeper('bottom');
-    resetActorsToKickoff(this.fieldActors);
+    resetActorsToKickoff(this.fieldActors, kickoffTeam);
 
     if (this.aiOnly && this.rng) {
-      // Micro-perturbação determinística no kickoff (mantendo cada time em seu campo)
+      // Micro-perturbação determinística no kickoff (preservando cobrador, apoio e círculo central livre para defensores)
+      const minDefendCircleDist = PITCH.centerCircleRadius + 0.55;
       for (const actor of this.fieldActors) {
+        if (actor.team === kickoffTeam && (actor.role === 'RS' || actor.role === 'LS')) {
+          continue;
+        }
         const jitterX = (this.rng() - 0.5) * 1.1;
         const jitterY = (this.rng() - 0.5) * 0.9;
         actor.x = Math.max(3, Math.min(PITCH.width - 3, actor.x + jitterX));
         if (actor.team === 'home') {
-          actor.y = Math.max(PITCH.centerY + 1.0, Math.min(PITCH.height - 6, actor.y + jitterY));
+          actor.y = Math.max(PITCH.centerY + 1.2, Math.min(PITCH.height - 6, actor.y + jitterY));
         } else {
-          actor.y = Math.max(6, Math.min(PITCH.centerY - 1.0, actor.y + jitterY));
+          actor.y = Math.max(6, Math.min(PITCH.centerY - 1.2, actor.y + jitterY));
         }
-      }
-      // Aproxima levemente o atacante do time que dá a saída para evitar empate perfeito no 1º toque
-      const kickoffTeam = this.rules.kickoffTeam;
-      const striker = this.fieldActors.find(
-        (a) => a.team === kickoffTeam && a.role === 'RS',
-      );
-      if (striker) {
-        striker.x = PITCH.centerX + (this.rng() - 0.5) * 0.4;
-        striker.y = PITCH.centerY + (kickoffTeam === 'home' ? 1.15 : -1.15);
+        if (actor.team !== kickoffTeam) {
+          const dx = actor.x - PITCH.centerX;
+          const dy = actor.y - PITCH.centerY;
+          const d = Math.hypot(dx, dy);
+          if (d < minDefendCircleDist) {
+            const ang = d > 0.01 ? Math.atan2(dy, dx) : actor.team === 'home' ? Math.PI / 2 : -Math.PI / 2;
+            actor.x = Math.max(3, Math.min(PITCH.width - 3, PITCH.centerX + Math.cos(ang) * minDefendCircleDist));
+            actor.y = PITCH.centerY + Math.sin(ang) * minDefendCircleDist;
+          }
+        }
       }
     }
 
@@ -339,7 +374,23 @@ export class MatchSimulation {
     this.pendingUserAction = null;
     this.userAssistWindow = null;
     this.userInterceptCooldown = 0;
+    this.foulCooldown = 2.0;
     this.passAssistTarget = null;
+  }
+
+  /**
+   * Marca oficialmente uma falta (ou pênalti se dentro da grande área defensiva),
+   * entrando em fase de bola parada com barreira/posicionamento regulamentar.
+   */
+  public awardFoul(
+    offendingTeam: TeamSide,
+    spot: Vec2,
+    severe = false,
+    victimIsUser = false,
+  ): MatchSimEvent[] {
+    const events: MatchSimEvent[] = [];
+    this.triggerFoul(offendingTeam, spot, severe, victimIsUser, events);
+    return events;
   }
 
   public getTacticalDebugSnapshot(): TacticalDebugSnapshot {
@@ -365,6 +416,7 @@ export class MatchSimulation {
     for (const evt of ruleEvents) {
       if (evt.type === 'kickoff_start') {
         events.push({ type: 'kickoff_start' });
+        this.executeAuthenticKickoff(events);
       } else if (evt.type === 'reset_kickoff') {
         this.setupKickoffPositions();
         events.push({ type: 'reset_kickoff' });
@@ -399,6 +451,9 @@ export class MatchSimulation {
 
     if (this.userInterceptCooldown > 0) {
       this.userInterceptCooldown = Math.max(0, this.userInterceptCooldown - dt);
+    }
+    if (canControlPlayer && this.foulCooldown > 0) {
+      this.foulCooldown = Math.max(0, this.foulCooldown - dt);
     }
     if (this.userAssistWindow) {
       this.userAssistWindow.timer -= dt;
@@ -441,6 +496,7 @@ export class MatchSimulation {
           aiOnly: this.aiOnly,
           lastTouchTeam: this.lastTouchTeam,
           holdKickoff: phase === 'kickoff',
+          allowFouls: phase === 'playing' && this.foulCooldown <= 0,
         })
       : {
           carrierTeam: null,
@@ -452,7 +508,19 @@ export class MatchSimulation {
           tackledBy: null,
           interceptedBy: null,
           passToUser: false,
+          foul: null,
         };
+
+    if (aiResult.foul && this.rules.phase === 'playing') {
+      this.triggerFoul(
+        aiResult.foul.offendingTeam,
+        aiResult.foul.spot,
+        aiResult.foul.severe,
+        aiResult.foul.victimIsUser,
+        events,
+      );
+      return events;
+    }
 
     if (aiResult.tackledBy === 'user') {
       this.recordStat('tackle_won', events);
@@ -710,6 +778,8 @@ export class MatchSimulation {
             team: 'home',
             actor: 'user',
             kind: playerResult.kickKind,
+            shotStyle:
+              playerResult.kickKind === 'shot' ? input.shotStyle : undefined,
             power: playerResult.kickPower,
             x: this.ball.x,
             y: this.ball.y,
@@ -1097,17 +1167,131 @@ export class MatchSimulation {
     events.push({ type: 'stat_recorded' });
   }
 
+  private executeAuthenticKickoff(events: MatchSimEvent[]): void {
+    const kickoffTeam = this.rules.kickoffTeam;
+
+    if (!this.aiOnly && kickoffTeam === 'home') {
+      // No modo humano com saída da casa, o usuário (#9) recebe domínio limpo imediato no círculo central
+      this.player.hasBall = true;
+      this.player.firstTouchTimer = 0.08;
+      this.player.dribbleTouchTimer = 0.14;
+      this.lastTouchTeam = 'home';
+      this.lastTouchActor = 'user';
+      return;
+    }
+
+    // Saída oficial: cobrador (RS) dá passe curto de abertura para o companheiro no círculo central (LS ou LCM)
+    const taker =
+      this.fieldActors.find((a) => a.team === kickoffTeam && a.role === 'RS') ??
+      this.fieldActors.find((a) => a.team === kickoffTeam && a.role === 'LS') ??
+      null;
+    const partner =
+      this.fieldActors.find(
+        (a) => a.team === kickoffTeam && a.id !== taker?.id && a.role === 'LS',
+      ) ??
+      this.fieldActors.find(
+        (a) => a.team === kickoffTeam && a.id !== taker?.id && a.role === 'LCM',
+      ) ??
+      null;
+
+    if (!taker || !partner) return;
+
+    const dir = normalize({
+      x: partner.x - this.ball.x,
+      y: partner.y - this.ball.y,
+    });
+    const dist = Math.hypot(partner.x - this.ball.x, partner.y - this.ball.y);
+    const speed = Math.max(9.5, Math.min(14.0, dist * 2.45 + 3.2));
+
+    kickBall(this.ball, {
+      direction: dir,
+      speed,
+      loft: 0.14,
+      spin: 0,
+    });
+
+    taker.kickCooldown = 0.58;
+    taker.kickAnimTimer = 0.28;
+    taker.kickAnimKind = 'pass';
+    taker.facing = Math.atan2(dir.y, dir.x);
+    taker.facingDir8 = angleToDir8(taker.facing);
+
+    this.ai.activePass = {
+      team: kickoffTeam,
+      passerId: taker.id,
+      receiverId: partner.id,
+      targetPoint: { x: partner.x, y: partner.y },
+      timer: 1.4,
+    };
+    this.lastTouchTeam = kickoffTeam;
+    this.lastTouchActor = kickoffTeam === 'home' ? 'home_ai' : 'away_ai';
+
+    events.push({
+      type: 'kick',
+      team: kickoffTeam,
+      actor: this.lastTouchActor,
+      kind: 'pass',
+      power: 0.32,
+      x: this.ball.x,
+      y: this.ball.y,
+    });
+  }
+
+  private triggerFoul(
+    offendingTeam: TeamSide,
+    spot: Vec2,
+    severe: boolean,
+    victimIsUser: boolean,
+    events: MatchSimEvent[],
+  ): void {
+    if (this.rules.phase !== 'playing') return;
+
+    this.foulCooldown = 14.0;
+    const decision = createFoulDecision(offendingTeam, spot);
+
+    if (!this.aiOnly) {
+      if (victimIsUser) {
+        this.recordStat(
+          'foul_won',
+          events,
+          decision.kind === 'penalty' ? 'Pênalti sofrido!' : 'Falta sofrida',
+        );
+      } else if (offendingTeam === 'home') {
+        this.recordStat(
+          'foul_committed',
+          events,
+          decision.kind === 'penalty' ? 'Pênalti cometido' : 'Falta cometida',
+        );
+      }
+    }
+
+    events.push({
+      type: 'foul',
+      team: decision.team,
+      offendingTeam,
+      kind: decision.kind === 'penalty' ? 'penalty' : 'free_kick',
+      x: decision.spot.x,
+      y: decision.spot.y,
+      severe,
+    });
+
+    this.startSetPiece(decision, events, true);
+  }
+
   private startSetPiece(
     decision: OutOfBoundsDecision,
     events: MatchSimEvent[],
+    fromFoul = false,
   ): void {
     if (!enterSetPiecePhase(this.rules)) return;
 
     if (this.pendingUserAction) {
-      if (this.pendingUserAction.kind === 'shot') {
-        this.recordStat('shot_off_target', events);
-      } else {
-        this.recordStat('pass_missed', events);
+      if (!fromFoul) {
+        if (this.pendingUserAction.kind === 'shot') {
+          this.recordStat('shot_off_target', events);
+        } else {
+          this.recordStat('pass_missed', events);
+        }
       }
       this.pendingUserAction = null;
     }
@@ -1120,6 +1304,7 @@ export class MatchSimulation {
       this.awayGoalkeeper,
       this.homeGoalkeeper,
       this.ball,
+      this.aiOnly,
     );
     this.passAssistTarget = null;
     this.player.isChargingPass = false;
@@ -1131,6 +1316,7 @@ export class MatchSimulation {
       type: 'set_piece_start',
       kind: decision.kind,
       team: decision.team,
+      userIsTaker: this.activeSetPiece.userIsTaker,
     });
   }
 
@@ -1158,6 +1344,130 @@ export class MatchSimulation {
     this.ball.vy = 0;
     this.ball.vz = 0;
 
+    stepSetPieceActors(sp, this.fieldActors, dt);
+
+    // Cobrança direta controlada pelo usuário (#9) em Faltas Ofensivas e Pênaltis!
+    if (!this.aiOnly && sp.userIsTaker) {
+      this.player.vx = 0;
+      this.player.vy = 0;
+      this.player.gait = 'idle';
+      this.player.facing = Math.atan2(
+        input.aimWorld.y - this.player.y,
+        input.aimWorld.x - this.player.x,
+      );
+      this.player.facingDir8 = angleToDir8(this.player.facing);
+
+      if (sp.kind === 'free_kick') {
+        const homeAllies = this.fieldActors.filter((a) => a.team === 'home');
+        const passChargeRatio = this.player.isChargingPass
+          ? this.player.passChargeTime / PLAYER_CONSTANTS.MAX_PASS_CHARGE_TIME
+          : 0.35;
+        this.passAssistTarget = findAssistedPassTarget(
+          this.player,
+          input.aimWorld,
+          homeAllies,
+          passChargeRatio,
+        );
+      } else {
+        this.passAssistTarget = null;
+      }
+
+      if (input.chargingShot) {
+        this.player.isCharging = true;
+        this.player.chargeTime = Math.min(
+          PLAYER_CONSTANTS.MAX_CHARGE_TIME,
+          this.player.chargeTime + dt,
+        );
+      }
+      if (sp.kind === 'free_kick' && input.chargingPass) {
+        this.player.isChargingPass = true;
+        this.player.passChargeTime = Math.min(
+          PLAYER_CONSTANTS.MAX_PASS_CHARGE_TIME,
+          this.player.passChargeTime + dt,
+        );
+      }
+
+      const timedOut = sp.elapsed >= sp.duration;
+      const shootNow = input.releaseShot || timedOut;
+      const passNow =
+        !shootNow &&
+        sp.kind === 'free_kick' &&
+        (input.releasePass || input.quickPass || Boolean(input.earlySetPieceRequest));
+
+      if (shootNow || passNow) {
+        const targetAim =
+          passNow && this.passAssistTarget
+            ? { x: this.passAssistTarget.leadX, y: this.passAssistTarget.leadY }
+            : timedOut
+              ? { x: PITCH.centerX + 2.2, y: 0 }
+              : input.aimWorld;
+        const chargeRatio = passNow
+          ? Math.max(0.32, this.player.passChargeTime / PLAYER_CONSTANTS.MAX_PASS_CHARGE_TIME)
+          : timedOut
+            ? 0.68
+            : Math.max(0.28, this.player.chargeTime / PLAYER_CONSTANTS.MAX_CHARGE_TIME);
+
+        const delivery = executeUserSetPieceKick({
+          setPiece: sp,
+          player: this.player,
+          ball: this.ball,
+          aimWorld: targetAim,
+          chargeRatio,
+          curveSetting: input.curveSetting,
+          shotStyle: input.shotStyle,
+          isPass: passNow,
+        });
+
+        this.lastTouchTeam = 'home';
+        this.lastTouchActor = 'user';
+        this.pendingUserAction = { kind: passNow ? 'pass' : 'shot', age: 0 };
+
+        if (passNow && this.passAssistTarget) {
+          this.ai.activePass = {
+            team: 'home',
+            passerId: 'user',
+            receiverId: this.passAssistTarget.id,
+            targetPoint: {
+              x: this.passAssistTarget.leadX,
+              y: this.passAssistTarget.leadY,
+            },
+            timer: 1.75,
+          };
+        } else {
+          this.ai.activePass = null;
+        }
+
+        events.push(
+          {
+            type: 'set_piece_execute',
+            kind: delivery.kind,
+            team: 'home',
+            power: delivery.power,
+            kickKind: delivery.kickKind,
+            shotStyle: delivery.shotStyle,
+            x: this.ball.x,
+            y: this.ball.y,
+          },
+          {
+            type: 'kick',
+            team: 'home',
+            actor: 'user',
+            kind: passNow ? 'pass' : 'shot',
+            shotStyle: passNow ? undefined : input.shotStyle,
+            power: delivery.power,
+            x: this.ball.x,
+            y: this.ball.y,
+          },
+        );
+
+        this.activeSetPiece = null;
+        this.passAssistTarget = null;
+        this.passRequest.activeTimer = 0;
+        resumeFromSetPiece(this.rules);
+      }
+      return;
+    }
+
     if (!this.aiOnly) {
       stepPlayer(
         this.player,
@@ -1177,7 +1487,6 @@ export class MatchSimulation {
       );
       enforceSetPiecePlayerConstraints(sp, this.player);
     }
-    stepSetPieceActors(sp, this.fieldActors, dt);
 
     const canEarlyTrigger =
       !this.aiOnly &&
@@ -1213,9 +1522,23 @@ export class MatchSimulation {
         kind: delivery.kind,
         team: delivery.team,
         power: delivery.power,
+        kickKind: delivery.kickKind,
+        shotStyle: delivery.shotStyle,
         x: this.ball.x,
         y: this.ball.y,
       });
+      if (delivery.kickKind === 'shot') {
+        events.push({
+          type: 'kick',
+          team: delivery.team,
+          actor: this.lastTouchActor,
+          kind: 'shot',
+          shotStyle: delivery.shotStyle,
+          power: delivery.power,
+          x: this.ball.x,
+          y: this.ball.y,
+        });
+      }
 
       this.activeSetPiece = null;
       this.passRequest.activeTimer = 0;

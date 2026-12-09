@@ -9,7 +9,9 @@ export type MatchStatEventKind =
   | 'pass_missed'
   | 'tackle_won'
   | 'interception'
-  | 'possession_lost';
+  | 'possession_lost'
+  | 'foul_won'
+  | 'foul_committed';
 
 export interface MatchStatEvent {
   id: number;
@@ -60,6 +62,8 @@ export const MATCH_RATING_CONSTANTS = {
     pass_missed: -0.1,
     shot_off_target: -0.15,
     possession_lost: -0.15,
+    foul_won: 0.15,
+    foul_committed: -0.25,
   } as const satisfies Record<MatchStatEventKind, number>,
   LABELS: {
     goal: 'Gol marcado',
@@ -71,6 +75,8 @@ export const MATCH_RATING_CONSTANTS = {
     tackle_won: 'Desarme',
     interception: 'Interceptação',
     possession_lost: 'Perda de posse',
+    foul_won: 'Falta sofrida',
+    foul_committed: 'Falta cometida',
   } as const satisfies Record<MatchStatEventKind, string>,
 } as const;
 
@@ -139,6 +145,9 @@ export function recordPlayerMatchEvent(
       break;
     case 'possession_lost':
       stats.possessionsLost += 1;
+      break;
+    case 'foul_won':
+    case 'foul_committed':
       break;
   }
 

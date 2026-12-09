@@ -4,6 +4,23 @@ Registro cronológico das decisões, entregas e aprendizados da nossa dupla indi
 
 ---
 
+## [2026-12-09] — Sprint 2.7 (M6.2 / G5): Kickoff Autêntico, Faltas com Barreira, Pênaltis em Partida, Hitstop & Áudio por Impacto
+### Entregas Realizadas
+- **Kickoff Autêntico (`src/engine/ai/formations.ts`, `src/engine/ai/teamAi3.ts`, `src/engine/match/matchSimulation.ts`):** Formação oficial sensível a `kickoffTeam` (2 atletas do time da saída no círculo central; todos os 10 defensores — inclusive o usuário quando o visitante dá a saída — estritamente no próprio campo e fora do raio de `9.15m`). No apito (`kickoff_start`), o usuário recebe domínio limpo imediato quando a casa sai jogando, e a IA executa o passe curto oficial de abertura ao parceiro central quando o visitante sai (ou em `ai_vs_ai`).
+- **Faltas com Barreira Real (9.15m) & Pênaltis em Partida (`src/engine/match/setPieces.ts`, `src/engine/ai/teamAi3.ts`, `src/engine/match/matchSimulation.ts`, `src/engine/match/matchRating.ts`):**
+  - Detecção geométrica pura (`isRecklessTackleFoul`, `createFoulDecision`) em carrinhos imprudentes sem bola e botes por trás atropelando escudo corporal (com cooldown global de cadência e eventos `foul_won` / `foul_committed` na nota da partida). Infrações dentro da grande área defensiva convertem automaticamente em **Pênalti** (`11m`).
+  - **Falta Direta com Barreira:** arma barreira real com `2–4` defensores a `9.15m` na bissetriz do gol + arco de spray regulamentar no gramado (`arenaRenderer.ts`); em faltas ofensivas a favor da casa, o usuário assume a cobrança (`userIsTaker`) podendo mirar, aplicar curva (`Scroll`/`Q`/`E`), escolher estilo (`F`), chutar direto (`Botão Esq.`) ou tocar curto (`Botão Dir.` / `Espaço`).
+  - **Pênaltis em Partida:** bola na marca da cal, goleiro na linha e todos os outros 19 atletas fora da grande área e do arco de `9.65m`; cobrança direta controlada pelo usuário a favor da casa e cobrança decisiva da IA adversária contra o goleiro da casa.
+- **Game Feel — Hitstop & Áudio Diferenciado por Impacto (`src/audio/soundEngine.ts`, `src/engine/match/matchEngine.ts`, `src/ui/screens/QuickMatchScreen.tsx`):**
+  - Micro-congelamento cinético (*hitstop* `26–65ms`, mantendo câmera/tremor) em gols, bombas na trave, defesas fortes em mergulho, faltas/pênaltis e chutes potentes (`>= 85%`), somado ao enquadramento dedicado da câmera em faltas e pênaltis.
+  - Áudio procedural expandido em `SoundEngine`: variações de chute (`shot_power`, `shot_low`, `shot_normal`, `shot_chip`, `pass`, `lob_pass`, `header`, `throw_in`), deslize/dividida em `playTackle`, `playSave` diferenciado (`catch` vs `parry`), apitos de `foul`/`penalty` e reações de torcida (`ooh` na trave/defesaça, `boo` em falta).
+- **Validação & Benchmark Headless (`tests/match/matchFlowM62.test.ts`, `src/engine/sim/matchMetrics.ts`):** 5 novos testes unitários (**`118/118`** passando), `tsc -b && vite build` limpo e benchmark headless (`npm run sim:ai -- --matches=10`) marcando **`98.1 / 100`** (`3.1` gols/jogo, `69.2%` passe, `61.1%` Save Rate, `0.02s` travada/jogo).
+
+### Marco Concluído
+- **Sprint 2.7 — Gameplay Arcade Definitiva, Animações 3D→2D & IA 3.0 Treinável 100% concluída!** Próxima fronteira: **Sprint 3 — Loop de Carreira & Liga Brasileira Fictícia** (fatiada em entregas testáveis).
+
+---
+
 ## [2026-12-09] — Sprint 2.7 (M6.1): Treinador Evolutivo da IA, xG/xPass & Presets Série D → A
 ### Entregas Realizadas
 - **Treinador Evolutivo (`src/engine/sim/evolution.ts`, `tools/ai-trainer/train.mjs`, `npm run ai:train`):** (μ+λ) com elitismo, mutação gaussiana por gene, cruzamento uniforme, ruído comum entre candidatos e 14 genes do `AiTuningProfile`; núcleo puro e determinístico por `seed` (função de aptidão injetada). A CLI avalia no simulador headless e **só aceita** um perfil se ele superar o base por margem `+1.0` em hold-out independente (12 partidas completas); candidatos ficam em `tools/ai-trainer/output/` (fora do Git).

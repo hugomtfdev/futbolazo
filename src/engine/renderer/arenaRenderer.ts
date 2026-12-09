@@ -85,6 +85,8 @@ export interface ActiveSetPieceVisual {
   spot: Vec2;
   progress: number;
   canTriggerEarly: boolean;
+  userIsTaker?: boolean;
+  isDirectFreeKick?: boolean;
 }
 
 export interface ArenaRenderState {
@@ -346,10 +348,17 @@ function drawCornerFlags(ctx: CanvasRenderingContext2D, time: number): void {
 }
 
 function drawAimPreview(ctx: CanvasRenderingContext2D, state: ArenaRenderState): void {
-  if (state.activeSetPiece) return;
+  const userTakingSetPiece = Boolean(state.activeSetPiece?.userIsTaker);
+  if (state.activeSetPiece && !userTakingSetPiece) return;
   const { player, ball, aimWorld, curveSetting } = state;
   const distToBall = Math.hypot(player.x - ball.x, player.y - ball.y);
-  if (!player.hasBall && distToBall > 2.4 && !player.isCharging && !player.isChargingPass) {
+  if (
+    !userTakingSetPiece &&
+    !player.hasBall &&
+    distToBall > 2.4 &&
+    !player.isCharging &&
+    !player.isChargingPass
+  ) {
     return;
   }
 
@@ -891,36 +900,57 @@ function drawSetPieceSpotMarker(
   setPiece: ActiveSetPieceVisual,
   time: number,
 ): void {
-  const { spot, team, kind, progress } = setPiece;
+  const { spot, team, kind, progress, userIsTaker, isDirectFreeKick } = setPiece;
   const isHome = team === 'home';
-  const accent = isHome ? '#4ade80' : '#f87171';
+  const accent =
+    kind === 'penalty'
+      ? '#facc15'
+      : isHome
+        ? '#4ade80'
+        : '#f87171';
   const pulse = 1 + Math.sin(time * 9) * 0.12;
 
   ctx.save();
   ctx.translate(spot.x, spot.y);
 
+  // Linha de spray regulamentar de 9.15m em faltas diretas
+  if (kind === 'free_kick' && isDirectFreeKick) {
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.24)';
+    ctx.lineWidth = 0.1;
+    ctx.setLineDash([0.65, 0.55]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 9.15, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
   // Halo pulsante no chão
-  ctx.strokeStyle = isHome
-    ? 'rgba(74, 222, 128, 0.55)'
-    : 'rgba(248, 113, 113, 0.55)';
+  ctx.strokeStyle =
+    kind === 'penalty'
+      ? 'rgba(250, 204, 21, 0.65)'
+      : isHome
+        ? 'rgba(74, 222, 128, 0.55)'
+        : 'rgba(248, 113, 113, 0.55)';
   ctx.lineWidth = 0.14;
   ctx.beginPath();
   ctx.arc(0, 0, 1.35 * pulse, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Arco de contagem regressiva para cobrança automática
-  ctx.strokeStyle = accent;
-  ctx.lineWidth = 0.22;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.arc(
-    0,
-    0,
-    1.05,
-    -Math.PI / 2,
-    -Math.PI / 2 + Math.max(0.05, Math.min(1, progress)) * Math.PI * 2,
-  );
-  ctx.stroke();
+  // Arco de contagem regressiva (ou anel de controle quando o usuário está cobrando)
+  if (!userIsTaker) {
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 0.22;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(
+      0,
+      0,
+      1.05,
+      -Math.PI / 2,
+      -Math.PI / 2 + Math.max(0.05, Math.min(1, progress)) * Math.PI * 2,
+    );
+    ctx.stroke();
+  }
 
   // Rótulo diegético compacto
   const label =
@@ -928,7 +958,15 @@ function drawSetPieceSpotMarker(
       ? 'LATERAL'
       : kind === 'corner'
         ? 'ESCANTEIO'
-        : 'TIRO DE META';
+        : kind === 'free_kick'
+          ? userIsTaker
+            ? 'FALTA • MIRE E CHUTE'
+            : 'FALTA'
+          : kind === 'penalty'
+            ? userIsTaker
+              ? 'PÊNALTI • MIRE E CHUTE'
+              : 'PÊNALTI'
+            : 'TIRO DE META';
   const labelY = spot.y < 10 ? 2.45 : -2.0;
 
   ctx.font = '800 0.88px "Barlow Condensed", "Inter", sans-serif';

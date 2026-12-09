@@ -27,6 +27,7 @@ import {
 } from '@/engine/ai/utilityBrain';
 import { kickBall, type BallState } from '@/engine/physics/ball';
 import { isBodyShieldingBall } from '@/engine/physics/collisions';
+import { isRecklessTackleFoul } from '@/engine/match/setPieces';
 import {
   applyActorFirstTouch,
   stepActorLocomotion,
@@ -34,6 +35,13 @@ import {
 } from '@/engine/physics/locomotion';
 import { distance, normalize, type Vec2 } from '@/engine/physics/vector2';
 import { angleToDir8Hysteresis } from '@/engine/renderer/animator';
+
+export interface MatchAiFoulEvent {
+  offendingTeam: TeamSide;
+  victimIsUser: boolean;
+  spot: Vec2;
+  severe: boolean;
+}
 
 export interface MatchAi3StepResult {
   carrierTeam: TeamSide | null;
@@ -45,6 +53,7 @@ export interface MatchAi3StepResult {
   tackledBy: 'away' | 'home' | 'user' | null;
   interceptedBy: TeamSide | null;
   passToUser: boolean;
+  foul: MatchAiFoulEvent | null;
 }
 
 const AI3_CONSTANTS = {
@@ -114,6 +123,7 @@ export class MatchAiCoordinator {
     aiOnly: boolean;
     lastTouchTeam: TeamSide | null;
     holdKickoff?: boolean;
+    allowFouls?: boolean;
   }): MatchAi3StepResult {
     const {
       actors,
@@ -128,6 +138,7 @@ export class MatchAiCoordinator {
       aiOnly,
       lastTouchTeam,
       holdKickoff = false,
+      allowFouls = true,
     } = params;
 
     const result: MatchAi3StepResult = {
@@ -140,6 +151,7 @@ export class MatchAiCoordinator {
       tackledBy: null,
       interceptedBy: null,
       passToUser: false,
+      foul: null,
     };
 
     // 1. Atualiza timers de pedido de passe, passe em voo e cooldowns de todos os atletas
@@ -180,15 +192,14 @@ export class MatchAiCoordinator {
       }
     }
 
-    // Durante kickoff, segura todos na posição de saída
+    // Durante kickoff, segura todos exatamente nas posições oficiais de saída olhando para a bola
     if (holdKickoff) {
       for (const actor of actors) {
-        stepActorLocomotion(
-          actor,
-          { x: actor.kickoffX, y: actor.kickoffY },
-          dt,
-          { lookAt: ball },
-        );
+        actor.vx = 0;
+        actor.vy = 0;
+        actor.gait = 'idle';
+        actor.facing = Math.atan2(ball.y - actor.y, ball.x - actor.x);
+        actor.facingDir8 = angleToDir8Hysteresis(actor.facing, actor.facingDir8);
       }
       return result;
     }
@@ -242,6 +253,32 @@ export class MatchAiCoordinator {
     }
 
     // 3B. Se o adversário tem a posse e o usuário (#9) deu bote / carrinho físico
+    if (!aiOnly && gkHasBall === null && ball.inGoal === null) {
+      const userSlidingNow = player.tackleTimer > 0 && player.tackleKind === 'slide';
+      // Verifica carrinho imprudente do usuário em qualquer adversário sem alcançar a bola
+      if (allowFouls && userSlidingNow) {
+        for (const opp of awayActors) {
+          const foulCheck = isRecklessTackleFoul({
+            tackler: player,
+            victim: opp,
+            ball,
+            tackleKind: 'slide',
+            victimShielding: isBodyShieldingBall(opp, ball, player),
+            tackleDir: { x: player.tackleDirX, y: player.tackleDirY },
+          });
+          if (foulCheck.foul) {
+            result.foul = {
+              offendingTeam: 'home',
+              victimIsUser: false,
+              spot: { x: opp.x, y: opp.y },
+              severe: foulCheck.severe,
+            };
+            return result;
+          }
+        }
+      }
+    }
+
     if (!aiOnly && aiCarrier && aiCarrier.team === 'away' && gkHasBall === null) {
       const distUser = distance(player, aiCarrier);
       const distUserToBall = distance(player, ball);
@@ -558,6 +595,27 @@ export class MatchAiCoordinator {
             isBodyShieldingBall(player, ball, actor) || player.isShielding;
           const postDist = distance(actor, player);
           const distToBall = distance(actor, ball);
+
+          // Bote adversário por trás ou atropelando proteção corporal sem tocar na bola -> Falta (ou Pênalti na área!)
+          if (allowFouls && player.kickCooldown <= 0) {
+            const foulCheck = isRecklessTackleFoul({
+              tackler: actor,
+              victim: player,
+              ball,
+              tackleKind: 'stand',
+              victimShielding: shielded,
+            });
+            if (foulCheck.foul) {
+              result.foul = {
+                offendingTeam: 'away',
+                victimIsUser: true,
+                spot: { x: player.x, y: player.y },
+                severe: foulCheck.severe,
+              };
+              return result;
+            }
+          }
+
           const canReach =
             (!shielded && postDist <= AI3_CONSTANTS.TACKLE_RANGE_VS_USER) ||
             (!player.isShielding && distToBall <= 0.74);
@@ -581,6 +639,26 @@ export class MatchAiCoordinator {
           const shielded = isBodyShieldingBall(aiCarrier, ball, actor);
           const postDist = distance(actor, aiCarrier);
           const distToBall = distance(actor, ball);
+
+          if (allowFouls && aiCarrier.tackleImmunityTimer <= 0) {
+            const foulCheck = isRecklessTackleFoul({
+              tackler: actor,
+              victim: aiCarrier,
+              ball,
+              tackleKind: 'stand',
+              victimShielding: shielded,
+            });
+            if (foulCheck.foul) {
+              result.foul = {
+                offendingTeam: actor.team,
+                victimIsUser: false,
+                spot: { x: aiCarrier.x, y: aiCarrier.y },
+                severe: foulCheck.severe,
+              };
+              return result;
+            }
+          }
+
           const canReach =
             (!shielded && postDist <= AI3_CONSTANTS.TACKLE_RANGE_VS_AI) ||
             distToBall <= 0.75;

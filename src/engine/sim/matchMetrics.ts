@@ -36,6 +36,8 @@ export interface MatchMetrics {
   throwIns: number;
   corners: number;
   goalKicks: number;
+  freeKicks: number;
+  penalties: number;
   homePossessionPct: number;
   awayPossessionPct: number;
   looseBallPct: number;
@@ -174,6 +176,8 @@ export class MatchTelemetryTracker {
   private throwIns = 0;
   private corners = 0;
   private goalKicks = 0;
+  private freeKicks = 0;
+  private penalties = 0;
 
   private playingTicks = 0;
   private homePossessionTicks = 0;
@@ -260,6 +264,8 @@ export class MatchTelemetryTracker {
         case 'set_piece_start':
           if (evt.kind === 'throw_in') this.throwIns++;
           else if (evt.kind === 'corner') this.corners++;
+          else if (evt.kind === 'free_kick') this.freeKicks++;
+          else if (evt.kind === 'penalty') this.penalties++;
           else this.goalKicks++;
           this.pendingPass = null;
           break;
@@ -446,6 +452,8 @@ export class MatchTelemetryTracker {
       throwIns: this.throwIns,
       corners: this.corners,
       goalKicks: this.goalKicks,
+      freeKicks: this.freeKicks,
+      penalties: this.penalties,
       homePossessionPct: round1(homePossessionPct),
       awayPossessionPct: round1(awayPossessionPct),
       looseBallPct: round1(looseBallPct),
@@ -549,7 +557,7 @@ export function aggregateBatchMetrics(
     mean((m) => m.interceptionsHome + m.interceptionsAway),
   );
   const avgSetPiecesPerMatch = round1(
-    mean((m) => m.throwIns + m.corners + m.goalKicks),
+    mean((m) => m.throwIns + m.corners + m.goalKicks + m.freeKicks + m.penalties),
   );
   const avgHomePossessionPct = round1(mean((m) => m.homePossessionPct));
   const avgAwayPossessionPct = round1(mean((m) => m.awayPossessionPct));

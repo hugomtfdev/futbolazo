@@ -77,7 +77,15 @@ interface FormationSlot {
  */
 export const USER_STRIKER_KICKOFF: Vec2 = {
   x: PITCH.centerX,
-  y: PITCH.centerY + 1.35,
+  y: PITCH.centerY + 0.95,
+};
+
+/**
+ * Posição do usuário (#9) quando o adversário dá a saída de bola (fora do círculo central de 9.15m).
+ */
+export const USER_STRIKER_KICKOFF_DEFEND: Vec2 = {
+  x: PITCH.centerX + 6.4,
+  y: PITCH.centerY + 7.6,
 };
 
 /**
@@ -177,10 +185,51 @@ export function createMatchFieldActors(includeHomeStriker = false): MatchFieldAc
   ];
 }
 
-export function resetActorsToKickoff(actors: MatchFieldActor[]): void {
+export function resetActorsToKickoff(
+  actors: MatchFieldActor[],
+  kickoffTeam: TeamSide = 'home',
+): void {
+  const minDefendCircleDist = PITCH.centerCircleRadius + 0.55;
+
   for (const actor of actors) {
     actor.x = actor.kickoffX;
     actor.y = actor.kickoffY;
+
+    const isKickoffTeam = actor.team === kickoffTeam;
+    if (isKickoffTeam) {
+      // Dois jogadores oficiais no círculo central: cobrador junto à marca + apoio ao lado no próprio campo
+      if (actor.role === 'RS') {
+        actor.x = PITCH.centerX;
+        actor.y = PITCH.centerY + (actor.team === 'home' ? 0.95 : -0.95);
+      } else if (actor.role === 'LS') {
+        actor.x = PITCH.centerX + (actor.team === 'home' ? -3.6 : 3.6);
+        actor.y = PITCH.centerY + (actor.team === 'home' ? 2.3 : -2.3);
+      }
+    } else {
+      // Time defensor: todos no seu próprio campo e estritamente fora do círculo central (9.15m)
+      if (actor.role === 'LS') {
+        actor.x = PITCH.centerX - 10.6;
+        actor.y = PITCH.centerY + (actor.team === 'home' ? 6.4 : -6.4);
+      } else if (actor.role === 'RS') {
+        actor.x = PITCH.centerX + 10.6;
+        actor.y = PITCH.centerY + (actor.team === 'home' ? 6.4 : -6.4);
+      }
+
+      const dx = actor.x - PITCH.centerX;
+      const dy = actor.y - PITCH.centerY;
+      const dist = Math.hypot(dx, dy);
+      if (dist < minDefendCircleDist) {
+        const angle = dist > 0.01 ? Math.atan2(dy, dx) : actor.team === 'home' ? Math.PI / 2 : -Math.PI / 2;
+        actor.x = clamp(PITCH.centerX + Math.cos(angle) * minDefendCircleDist, 3.5, PITCH.width - 3.5);
+        actor.y = PITCH.centerY + Math.sin(angle) * minDefendCircleDist;
+      }
+      if (actor.team === 'home') {
+        actor.y = Math.max(PITCH.centerY + 1.2, actor.y);
+      } else {
+        actor.y = Math.min(PITCH.centerY - 1.2, actor.y);
+      }
+    }
+
     actor.vx = 0;
     actor.vy = 0;
     actor.facing = Math.atan2(PITCH.centerY - actor.y, PITCH.centerX - actor.x);

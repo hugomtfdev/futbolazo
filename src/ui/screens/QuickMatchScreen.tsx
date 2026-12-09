@@ -130,7 +130,15 @@ export function QuickMatchScreen({ onExit }: QuickMatchScreenProps) {
             ? 'LATERAL'
             : hud.setPiece.kind === 'corner'
               ? 'ESCANTEIO'
-              : 'TIRO DE META',
+              : hud.setPiece.kind === 'free_kick'
+                ? hud.setPiece.userIsTaker
+                  ? 'FALTA • SUA COBRANÇA'
+                  : 'FALTA'
+                : hud.setPiece.kind === 'penalty'
+                  ? hud.setPiece.userIsTaker
+                    ? 'PÊNALTI • MIRE E CHUTE'
+                    : 'PÊNALTI'
+                  : 'TIRO DE META',
         shortName:
           hud.setPiece.team === 'home'
             ? hud.homeClub.shortName
