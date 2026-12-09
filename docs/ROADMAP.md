@@ -94,7 +94,9 @@
 - [x] **M3 — Pacote Completo de Animações 3D→2D (Blender + Mixamo):** Expandir `render_sprites.py` (`idle` animado, `jog`, `sprint`, `strafe`/`jockey`, `pass`/`kick`, `receive`, `header`, `standing tackle`, `slide tackle`, `trip`/`get_up`, `throw_in`) e `render_goalkeeper.py` (`run_sweeper`, `dive_low`, `dive_high`, `catch`, `smother`, `throw`, `drop_kick`) + máquina de estados completa em `animator.ts` e `spriteAtlas.ts`
 - [x] **M4 — IA 3.0 dos 21 Jogadores (Percepção Espacial + Utility AI + Diretor Tático):** *Time-to-Intercept* (rasteiro e aéreo), *Space/Influence Map* 14×20, Diretor Tático de fases/papéis coordenados (cruzamentos, marcação na área, tabela 1-2 com o usuário) e Utility AI com *commitment*/histerese e personalidades por posição/atributos
 - [x] **M5 — Goleiro 3.0 (Split-Step, Solver 2.5D, 1v1 Abafa & Saída Aérea):** Arco/bissetriz dinâmica, *split-step* pré-chute, reação humana parametrizável por atributo, solver analítico (`step_catch`, `dive_low`, `dive_high`, `smother_1v1`, `claim_cross`) e reposição rápida com a mão ou chutão
-- [ ] **M6 — Treinador Evolutivo da IA (Auto-Tuning + xPass/xG) & Fluxo Completo de Partida (G5):** Otimizador evolutivo (`tools/ai-trainer/`) sobre o simulador headless gerando perfis treinados (Série D → Série A + estilos táticos) e estimador leve `xPass/xG`; faltas com barreira, pênaltis em partida, kickoff autêntico e *hitstop*/áudio por tipo de impacto
+- [ ] **M6 — Treinador Evolutivo da IA (Auto-Tuning + xPass/xG) & Fluxo Completo de Partida (G5)** *(fatiada em 2 entregas)*:
+  - [x] **M6.1 — Treinador Evolutivo + xG/xPass + Presets:** `npm run ai:train` (`tools/ai-trainer/`, núcleo puro em `src/engine/sim/evolution.ts`) com portão de aceitação em hold-out, estimadores `xG`/`xPass` (`src/engine/ai/expectedGoals.ts`, `xG` na telemetria headless) e presets Série D → A × 5 estilos (`src/engine/ai/aiPresets.ts`)
+  - [ ] **M6.2 — Fluxo Completo de Partida (G5):** faltas com barreira, pênaltis em partida, kickoff autêntico e *hitstop*/áudio por tipo de impacto
 
 ---
 

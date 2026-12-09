@@ -2,6 +2,7 @@ import {
   IDLE_MATCH_INPUT,
   MatchSimulation,
 } from '@/engine/match/matchSimulation';
+import { type AiTuningProfile } from '@/engine/ai/aiProfile';
 import {
   aggregateBatchMetrics,
   MatchTelemetryTracker,
@@ -17,6 +18,8 @@ export interface HeadlessMatchOptions {
   dt?: number;
   /** Limite máximo de segurança em segundos simulados */
   maxSimulatedSeconds?: number;
+  /** M6: perfil de IA (treinado/preset) usado pelos dois times */
+  aiProfile?: AiTuningProfile;
 }
 
 export interface HeadlessBatchOptions {
@@ -24,6 +27,7 @@ export interface HeadlessBatchOptions {
   baseSeed?: number;
   halfDurationSeconds?: number;
   dt?: number;
+  aiProfile?: AiTuningProfile;
 }
 
 const DEFAULT_DT = 1 / 60;
@@ -45,6 +49,7 @@ export function runHeadlessMatch(
     mode: 'ai_vs_ai',
     seed,
     halfDurationSeconds,
+    aiProfile: options.aiProfile,
   });
   const tracker = new MatchTelemetryTracker(seed);
 
@@ -82,6 +87,7 @@ export function runHeadlessBatch(
         seed: baseSeed + i * 7919,
         halfDurationSeconds: options.halfDurationSeconds,
         dt: options.dt,
+        aiProfile: options.aiProfile,
       }),
     );
   }

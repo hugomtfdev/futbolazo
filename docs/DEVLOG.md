@@ -4,6 +4,17 @@ Registro cronológico das decisões, entregas e aprendizados da nossa dupla indi
 
 ---
 
+## [2026-12-09] — Sprint 2.7 (M6.1): Treinador Evolutivo da IA, xG/xPass & Presets Série D → A
+### Entregas Realizadas
+- **Treinador Evolutivo (`src/engine/sim/evolution.ts`, `tools/ai-trainer/train.mjs`, `npm run ai:train`):** (μ+λ) com elitismo, mutação gaussiana por gene, cruzamento uniforme, ruído comum entre candidatos e 14 genes do `AiTuningProfile`; núcleo puro e determinístico por `seed` (função de aptidão injetada). A CLI avalia no simulador headless e **só aceita** um perfil se ele superar o base por margem `+1.0` em hold-out independente (12 partidas completas); candidatos ficam em `tools/ai-trainer/output/` (fora do Git).
+- **xG / xPass (`src/engine/ai/expectedGoals.ts`):** regressão logística leve (ângulo da boca do gol, distância, cabeceio, pressão; distância/abertura/espaço do receptor/bola aérea), integrada à telemetria (`xgTotal`, `avgXgPerMatch`).
+- **Presets (`src/engine/ai/aiPresets.ts`):** `buildPresetProfile(tier, style)` com 4 divisões (goleiro, segurança de passe, bote, finalização) × 5 estilos (`balanced`, `possession`, `counter`, `direct`, `press`) = 20 perfis para a Sprint 3.
+- **Simulador:** `aiProfile` agora aceito em `runHeadlessMatch/Batch` e `sim:ai --profile=<json>`.
+- **Aprendizado honesto do treino:** 1ª rodada (4 jogos/avaliação) "melhorou" no hold-out curto, mas **não se sustentou** em 12 partidas completas (`87.1` base vs `86.3` treinado; passe `69.5%` → `57.2%`, travamento `0.47s` → `7.0s`) — sobreajuste ao ruído (±3–5 pts entre sementes). 2ª rodada (8 jogos/avaliação, hold-out de 12) foi **rejeitada** pelo portão (`77.6` vs `74.8`). **Decisão: manter `arcade-balanced-v3` como padrão** — já é ótimo local dentro do ruído. Pendências para o treino render: aptidão menos ruidosa (mais partidas/sementes) e calibrar o xG (hoje `~0.3` xG/jogo vs `~2` gols, ou seja, subestima as finalizações da IA).
+- **Testes:** 6 novos em `tests/match/trainerM6.test.ts` (`112/112` passando) + `tsc -b && vite build` limpo.
+
+---
+
 ## [2026-12-09] — Sprint 2.7 (M5): Goleiro 3.0 (Bissetriz Dinâmica, Split-Step, Reação Humana, Solver 2.5D & Saída Aérea)
 ### Entregas Realizadas
 - **Goleiro 3.0 Parametrizável (`src/engine/ai/goalkeeper.ts`, `src/engine/ai/aiProfile.ts`, `src/engine/match/matchSimulation.ts`, `src/engine/match/trainingArenaEngine.ts`):**

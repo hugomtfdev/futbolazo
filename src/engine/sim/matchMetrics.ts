@@ -5,6 +5,7 @@ import {
   type MatchSimulation,
 } from '@/engine/match/matchSimulation';
 import { countCrowdingPairs } from '@/engine/ai/tacticalDebug';
+import { estimateShotXg } from '@/engine/ai/expectedGoals';
 
 export interface MatchMetrics {
   seed: number;
@@ -15,6 +16,8 @@ export interface MatchMetrics {
   shotsHome: number;
   shotsAway: number;
   postHits: number;
+  /** M6: soma de xG das finalizações da partida */
+  xgTotal: number;
   passesHome: number;
   passesAway: number;
   passesCompletedHome: number;
@@ -60,6 +63,7 @@ export interface BatchMetricsSummary {
   avgHomeGoals: number;
   avgAwayGoals: number;
   avgShotsPerMatch: number;
+  avgXgPerMatch: number;
   avgPassesPerMatch: number;
   avgPassAccuracyPct: number;
   avgGkSavesPerMatch: number;
@@ -153,6 +157,7 @@ export class MatchTelemetryTracker {
   private shotsHome = 0;
   private shotsAway = 0;
   private postHits = 0;
+  private xgTotal = 0;
   private passesHome = 0;
   private passesAway = 0;
   private passesCompletedHome = 0;
@@ -210,6 +215,12 @@ export class MatchTelemetryTracker {
           if (evt.kind === 'shot' || evt.kind === 'header') {
             if (evt.team === 'home') this.shotsHome++;
             else this.shotsAway++;
+            this.xgTotal += estimateShotXg({
+              x: evt.x,
+              y: evt.y,
+              attackingNorth: evt.team === 'home',
+              isHeader: evt.kind === 'header',
+            });
             this.pendingPass = null;
           } else {
             if (evt.team === 'home') this.passesHome++;
@@ -416,6 +427,7 @@ export class MatchTelemetryTracker {
       shotsHome: this.shotsHome,
       shotsAway: this.shotsAway,
       postHits: this.postHits,
+      xgTotal: round2(this.xgTotal),
       passesHome: this.passesHome,
       passesAway: this.passesAway,
       passesCompletedHome: this.passesCompletedHome,
@@ -525,6 +537,7 @@ export function aggregateBatchMetrics(
   const avgHomeGoals = round2(mean((m) => m.homeGoals));
   const avgAwayGoals = round2(mean((m) => m.awayGoals));
   const avgShotsPerMatch = round1(mean((m) => m.shotsHome + m.shotsAway));
+  const avgXgPerMatch = round2(mean((m) => m.xgTotal));
   const avgPassesPerMatch = round1(mean((m) => m.passesHome + m.passesAway));
   const avgPassAccuracyPct = round1(mean((m) => m.passAccuracyPct));
   const avgGkSavesPerMatch = round1(mean((m) => m.gkSavesHome + m.gkSavesAway));
@@ -567,6 +580,7 @@ export function aggregateBatchMetrics(
     avgHomeGoals,
     avgAwayGoals,
     avgShotsPerMatch,
+    avgXgPerMatch,
     avgPassesPerMatch,
     avgPassAccuracyPct,
     avgGkSavesPerMatch,

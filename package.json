@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "sim:ai": "node tools/sim/runHeadlessSim.mjs"
+    "sim:ai": "node tools/sim/runHeadlessSim.mjs",
+    "ai:train": "node tools/ai-trainer/train.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.88.0",

@@ -53,10 +53,13 @@ function parseArgs(argv) {
     seed: 100,
     halfSeconds: 90,
     json: false,
+    profile: null,
   };
   for (const arg of argv) {
     if (arg === '--json') {
       opts.json = true;
+    } else if (arg.startsWith('--profile=')) {
+      opts.profile = arg.slice('--profile='.length);
     } else if (arg.startsWith('--matches=')) {
       opts.matches = Math.max(1, Number.parseInt(arg.slice('--matches='.length), 10) || 10);
     } else if (arg.startsWith('--seed=')) {
@@ -71,10 +74,19 @@ function parseArgs(argv) {
 const args = parseArgs(process.argv.slice(2));
 const { runHeadlessBatch } = await import('@/engine/sim/headlessRunner');
 
+let aiProfile;
+if (args.profile) {
+  const { readFileSync } = await import('node:fs');
+  const raw = JSON.parse(readFileSync(path.resolve(projectRoot, args.profile), 'utf8'));
+  aiProfile = raw.profile ?? raw;
+  console.log(`Perfil de IA carregado: ${aiProfile.name}`);
+}
+
 const summary = runHeadlessBatch({
   matches: args.matches,
   baseSeed: args.seed,
   halfDurationSeconds: args.halfSeconds,
+  aiProfile,
 });
 
 if (args.json) {
