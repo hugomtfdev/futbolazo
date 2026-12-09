@@ -283,4 +283,35 @@ describe('M4 — IA 3.0 dos 21 Jogadores (TTI, Space Map, Diretor Tático & Util
     expect(coordinator.lastAwayPlan).not.toBeNull();
     expect(stepRes.tackledBy).toBeNull();
   });
+
+  it('drena firstTouchTimer e dribbleTouchTimer de bots sem bola para nunca travar animação de receive', () => {
+    const actors = createMatchFieldActors(true);
+    const runner = actors.find((a) => a.team === 'home' && a.role === 'LS')!;
+    runner.hasBall = false;
+    runner.firstTouchTimer = 0.15;
+    runner.dribbleTouchTimer = 0.16;
+
+    const coordinator = new MatchAiCoordinator();
+    const player = createPlayer(34, 60);
+    const ball = createBall(34, 52);
+
+    for (let i = 0; i < 15; i++) {
+      coordinator.step({
+        actors,
+        player,
+        ball,
+        passRequest: createPassRequestState(),
+        dt: 1 / 60,
+        gkHasBall: null,
+        awayGoalkeeperPos: { x: 34, y: 2 },
+        homeGoalkeeperPos: { x: 34, y: 103 },
+        userTackleAttempt: false,
+        aiOnly: true,
+        lastTouchTeam: 'home',
+      });
+    }
+
+    expect(runner.firstTouchTimer).toBe(0);
+    expect(runner.dribbleTouchTimer).toBe(0);
+  });
 });

@@ -10,6 +10,7 @@ import {
 import { computeLeadPassTarget } from '@/engine/ai/teammateAi';
 import { kickBall, type BallState } from '@/engine/physics/ball';
 import { distance, normalize, type Vec2 } from '@/engine/physics/vector2';
+import { angleToDir8 } from '@/engine/renderer/animator';
 
 export type SetPieceKind = 'throw_in' | 'corner' | 'goal_kick';
 
@@ -248,8 +249,13 @@ function snapActor(actor: MatchFieldActor, pos: Vec2, lookAt: Vec2): void {
   actor.holdBallTimer = 0;
   actor.kickCooldown = 0;
   actor.kickAnimTimer = 0;
+  actor.firstTouchTimer = 0;
+  actor.dribbleTouchTimer = 0;
+  actor.headerJumpTimer = 0;
   actor.tackleImmunityTimer = 0;
+  actor.gait = 'idle';
   actor.facing = Math.atan2(lookAt.y - pos.y, lookAt.x - pos.x);
+  actor.facingDir8 = angleToDir8(actor.facing);
 }
 
 function buildCornerPositions(
@@ -668,13 +674,25 @@ export function stepSetPieceActors(
   dt: number,
 ): void {
   for (const actor of actors) {
+    if (actor.kickAnimTimer > 0) {
+      actor.kickAnimTimer = Math.max(0, actor.kickAnimTimer - dt);
+    }
+    if (actor.firstTouchTimer > 0) {
+      actor.firstTouchTimer = Math.max(0, actor.firstTouchTimer - dt);
+    }
+    if (actor.headerJumpTimer > 0) {
+      actor.headerJumpTimer = Math.max(0, actor.headerJumpTimer - dt);
+    }
+
     if (actor.id === setPiece.takerActorId) {
       actor.vx = 0;
       actor.vy = 0;
+      actor.gait = 'idle';
       actor.facing = Math.atan2(
         PITCH.centerY - actor.y,
         PITCH.centerX - actor.x,
       );
+      actor.facingDir8 = angleToDir8(actor.facing);
       continue;
     }
 
@@ -692,12 +710,15 @@ export function stepSetPieceActors(
       actor.x = clamp(actor.x + actor.vx * dt, 1.8, PITCH.width - 1.8);
       actor.y = clamp(actor.y + actor.vy * dt, 1.8, PITCH.height - 1.8);
       actor.stridePhase += spd * dt * 2.0;
+      actor.gait = 'jog';
     } else {
       actor.vx = 0;
       actor.vy = 0;
+      actor.gait = 'idle';
     }
 
     actor.facing = Math.atan2(setPiece.spot.y - actor.y, setPiece.spot.x - actor.x);
+    actor.facingDir8 = angleToDir8(actor.facing);
   }
 }
 

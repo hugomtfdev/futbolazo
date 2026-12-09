@@ -11,6 +11,10 @@ Registro cronológico das decisões, entregas e aprendizados da nossa dupla indi
 - **Presets (`src/engine/ai/aiPresets.ts`):** `buildPresetProfile(tier, style)` com 4 divisões (goleiro, segurança de passe, bote, finalização) × 5 estilos (`balanced`, `possession`, `counter`, `direct`, `press`) = 20 perfis para a Sprint 3.
 - **Simulador:** `aiProfile` agora aceito em `runHeadlessMatch/Batch` e `sim:ai --profile=<json>`.
 - **Aprendizado honesto do treino:** 1ª rodada (4 jogos/avaliação) "melhorou" no hold-out curto, mas **não se sustentou** em 12 partidas completas (`87.1` base vs `86.3` treinado; passe `69.5%` → `57.2%`, travamento `0.47s` → `7.0s`) — sobreajuste ao ruído (±3–5 pts entre sementes). 2ª rodada (8 jogos/avaliação, hold-out de 12) foi **rejeitada** pelo portão (`77.6` vs `74.8`). **Decisão: manter `arcade-balanced-v3` como padrão** — já é ótimo local dentro do ruído. Pendências para o treino render: aptidão menos ruidosa (mais partidas/sementes) e calibrar o xG (hoje `~0.3` xG/jogo vs `~2` gols, ou seja, subestima as finalizações da IA).
+- **Treino Pesado Validado (30 partidas completas, `seed=1000`) & Promoção do `cand-A` (`arcade-balanced-v4-evo`):**
+  - Após rodadas pesadas (`10–14` gerações, `14–16` indivíduos, `16–20` jogos/avaliação, `90s`/tempo), todos os 3 candidatos superaram o base (`88.3` → `92.5`, `91.9`, `92.7`).
+  - Promovido o **`cand-A`** para `DEFAULT_AI_PROFILE` em `src/engine/ai/aiProfile.ts` (`92.5 / 100`, aceito no hold-out `87.2 → 90.7`, `68.6%` precisão de passe, `58.2%` Save Rate, `0.47s` travada/jogo, `36.2%` bola livre, `1.49s` posse média).
+  - Evolução do treinador (`evolution.ts` / `train.mjs`): suporte a `fixedEvalSeed` por padrão (elimina viés de "geração fácil" no elitismo mantendo hold-out independente) e `--base=<json>` para *fine-tuning* com mutação inicial suave (`0.75`).
 - **Testes:** 6 novos em `tests/match/trainerM6.test.ts` (`112/112` passando) + `tsc -b && vite build` limpo.
 
 ---

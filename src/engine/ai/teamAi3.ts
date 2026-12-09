@@ -169,6 +169,15 @@ export class MatchAiCoordinator {
       if (actor.headerJumpTimer > 0) {
         actor.headerJumpTimer = Math.max(0, actor.headerJumpTimer - dt);
       }
+      // Garante que bots sem bola nunca fiquem travados em pose de 'receive' após passar ou perder a posse
+      if (!actor.hasBall) {
+        if (actor.firstTouchTimer > 0) {
+          actor.firstTouchTimer = Math.max(0, actor.firstTouchTimer - dt);
+        }
+        if (actor.dribbleTouchTimer > 0) {
+          actor.dribbleTouchTimer = Math.max(0, actor.dribbleTouchTimer - dt);
+        }
+      }
     }
 
     // Durante kickoff, segura todos na posição de saída

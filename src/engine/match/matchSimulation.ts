@@ -942,6 +942,22 @@ export class MatchSimulation {
       for (const actor of this.fieldActors) {
         actor.vx *= Math.exp(-8 * dt);
         actor.vy *= Math.exp(-8 * dt);
+        if (actor.kickAnimTimer > 0) {
+          actor.kickAnimTimer = Math.max(0, actor.kickAnimTimer - dt);
+        }
+        if (actor.firstTouchTimer > 0) {
+          actor.firstTouchTimer = Math.max(0, actor.firstTouchTimer - dt);
+        }
+        if (actor.headerJumpTimer > 0) {
+          actor.headerJumpTimer = Math.max(0, actor.headerJumpTimer - dt);
+        }
+        const spd = Math.hypot(actor.vx, actor.vy);
+        if (spd > 0.42) {
+          actor.stridePhase += spd * dt * 2.1;
+          actor.gait = 'jog';
+        } else {
+          actor.gait = 'idle';
+        }
       }
     }
 

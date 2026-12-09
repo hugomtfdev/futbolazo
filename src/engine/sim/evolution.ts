@@ -40,6 +40,10 @@ export interface EvolutionOptions {
   /** Quantidade de elites preservadas por geração */
   elites?: number;
   base?: AiTuningProfile;
+  /** Mantém a mesma `evalSeed` em todas as gerações (elimina viés de "geração fácil" no elitismo) */
+  fixedEvalSeed?: boolean;
+  /** Força da mutação inicial da população (padrão 1.6; usar ~0.7 em fine-tuning) */
+  initialStrength?: number;
   /** Aptidão (maior = melhor). `evalSeed` é igual para todos da mesma geração (ruído comum). */
   evaluate: (profile: AiTuningProfile, evalSeed: number) => number;
   onGeneration?: (info: GenerationInfo) => void;
@@ -122,10 +126,11 @@ export function evolveProfiles(options: EvolutionOptions): EvolutionResult {
   const rng = createRng(options.seed);
   const base = options.base ?? DEFAULT_AI_PROFILE;
   const elites = Math.max(1, Math.min(options.elites ?? 2, options.population - 1));
+  const initStrength = options.initialStrength ?? 1.6;
 
   let population: AiTuningProfile[] = [base];
   while (population.length < options.population) {
-    population.push(mutateProfile(base, rng, 1.6));
+    population.push(mutateProfile(base, rng, initStrength));
   }
 
   const history: GenerationInfo[] = [];
@@ -133,7 +138,9 @@ export function evolveProfiles(options: EvolutionOptions): EvolutionResult {
   let bestFitness = -Infinity;
 
   for (let gen = 0; gen < options.generations; gen++) {
-    const evalSeed = options.seed * 1000 + gen * 17;
+    const evalSeed = options.fixedEvalSeed
+      ? options.seed * 1000
+      : options.seed * 1000 + gen * 17;
     const scored = population
       .map((profile) => ({ profile, fitness: options.evaluate(profile, evalSeed) }))
       .sort((x, y) => y.fitness - x.fitness);
