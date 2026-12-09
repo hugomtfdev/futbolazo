@@ -362,17 +362,19 @@ export function stepTeammateAi(
     };
     steerActorToward(carrier, dribbleTarget, carrier.maxSpeed * 0.9, dt);
 
-    // Mantém a bola colada à frente dos pés durante a condução
+    // Mantém a bola rolando naturalmente à frente dos pés durante a condução
     const targetBallX = carrier.x + Math.cos(carrier.facing) * TEAMMATE_AI_CONSTANTS.DRIBBLE_OFFSET;
     const targetBallY = carrier.y + Math.sin(carrier.facing) * TEAMMATE_AI_CONSTANTS.DRIBBLE_OFFSET;
-    const pull = Math.min(1, 18 * dt);
+    const pull = Math.min(1, 14 * dt);
     ball.x += (targetBallX - ball.x) * pull;
     ball.y += (targetBallY - ball.y) * pull;
     ball.vx = carrier.vx;
     ball.vy = carrier.vy;
     ball.z = Math.max(0, ball.z - 8 * dt);
     ball.vz = 0;
-    ball.spin *= 0.7;
+    ball.spin *= 0.72;
+    ball.topspin *= 0.72;
+    ball.rotation += Math.hypot(carrier.vx, carrier.vy) * 0.56 * dt;
 
     // Prioridade 1: Usuário pediu passe (Espaço ou Clique Esq. sem a bola)!
     const distToUser = distance(carrier, player);

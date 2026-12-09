@@ -4,6 +4,18 @@ Registro cronológico das decisões, entregas e aprendizados da nossa dupla indi
 
 ---
 
+## [2026-12-08] — Sprint 2.6 (G1): Física da Bola 2.0, Colisões 2.5D & Condução Dinâmica
+### Decisão Criativa
+- Antes de abrir o loop de carreira (Sprint 3), iniciamos a **Sprint 2.6 — Overhaul de Gameplay (G1–G5)** em estilo **Simulação Arcade Responsiva** para elevar drasticamente física, colisões, controles e IA como principal diferencial frente ao *New Star Soccer 5*.
+
+### Entregas Realizadas
+- **Física da Bola 2.0 (`src/engine/physics/ball.ts`):** Sub-stepping `4×` por tick de 60 Hz eliminando *tunneling* em traves/travessão a mais de 130 km/h, suporte completo a **topspin / backspin** (mergulho no ar e aceleração/frenagem no quique) e colisão sólida da **rede externa dos dois gols** (laterais, traseira e teto).
+- **Motor de Colisões 2.5D (`src/engine/physics/collisions.ts`):** Colisão corpo-a-corpo ombro a ombro (`resolveBodyCollisions`) para todos os 22 atletas em campo, colisão contínua bola ↔ corpo (`resolveBallBodyCollisions`) gerando bloqueios e desvios físicos realistas em chutes/bolas aéreas sem atrapalhar o domínio de passes rasteiros, e detecção geométrica de proteção de bola de costas (`isBodyShieldingBall`).
+- **Condução Dinâmica, Inércia de Giro & Primeiro Toque (`src/engine/match/player.ts`, `src/engine/ai/opponentAi.ts`, `src/engine/ai/teammateAi.ts`):** Fim da bola "colada por ímã" — giro com inércia angular suave (`rotateAngleToward`), frenagem sutil em cortes secos, **primeiro toque direcional** com amortecimento ao receber passes fortes (e rebote controlado em bolas fortíssimas no sprint), toques rítmicos de condução com rotação real da bola (mais adiantada no sprint) e proteção corporal impedindo desarmes atravessando as costas do portador.
+- **Integração & Testes (`src/engine/match/matchEngine.ts`, `src/engine/match/trainingArenaEngine.ts`, `tests/physics/collisionsAndDribble.test.ts`):** Desvios em zagueiros atualizam corretamente `lastTouchTeam` (gerando escanteios reais), colisões ativas nos 22 atletas da partida e na barreira/goleiro da Arena; 7 novos testes unitários (61/61 passando).
+
+---
+
 ## [2026-12-08] — Sprint 2.5: HUD Completo, Nota da Partida (0.0 a 10.0) & Resumo Pós-Jogo
 ### Entregas Realizadas
 - **Motor puro de nota e estatísticas (`src/engine/match/matchRating.ts`):** Cálculo em tempo real da nota (`0.0` a `10.0`, iniciando em `6.0`) calibrado por `docs/BALANCE.md` — recompensando gols (`+1.20`), assistências (`+0.80`), chutes no gol/trave (`+0.25`), passes certos (`+0.08`) e desarmes/interceptações (`+0.25`), e descontando passes errados (`-0.10`), chutes para fora (`-0.15`) e perdas de posse (`-0.15`) — com veredito de desempenho e classificação inteligente entre finalização ao gol e passe longo.

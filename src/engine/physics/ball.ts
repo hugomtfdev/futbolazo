@@ -20,6 +20,12 @@ export interface BallState {
    * (ao chutar para cima/norte, +spin curva para +X / direita; -spin curva para -X / esquerda).
    */
   spin: number;
+  /**
+   * Efeito vertical (topspin / backspin):
+   * - positivo = topspin (bola mergulha mais rápido no ar e acelera levemente no quique)
+   * - negativo = backspin (bola flutua mais e freia mais no quique — ideal para cavadinhas)
+   */
+  topspin: number;
   radius: number;
   rotation: number;
   inGoal: 'top' | 'bottom' | null;
@@ -33,13 +39,17 @@ export type BallEvent =
 
 export const BALL_CONSTANTS = {
   RADIUS: 0.24,
+  SUBSTEPS: 4,
   GRAVITY: 14.5,
   BOUNCE_RESTITUTION: 0.58,
   GROUND_DRAG: 1.55,
   AIR_DRAG: 0.34,
   MAGNUS_STRENGTH: 0.62,
+  TOPSPIN_GRAVITY: 0.24,
   SPIN_DECAY_AIR: 0.45,
   SPIN_DECAY_GROUND: 2.4,
+  TOPSPIN_DECAY_AIR: 0.38,
+  TOPSPIN_DECAY_GROUND: 3.1,
   STOP_SPEED_THRESHOLD: 0.12,
   MAX_TRAIL_POINTS: 24,
 };
@@ -53,6 +63,7 @@ export function createBall(x = PITCH.centerX, y = PITCH.centerY): BallState {
     vy: 0,
     vz: 0,
     spin: 0,
+    topspin: 0,
     radius: BALL_CONSTANTS.RADIUS,
     rotation: 0,
     inGoal: null,
@@ -65,6 +76,7 @@ export interface KickParams {
   speed: number;
   loft: number;
   spin: number;
+  topspin?: number;
 }
 
 export function kickBall(ball: BallState, params: KickParams): void {
@@ -73,6 +85,7 @@ export function kickBall(ball: BallState, params: KickParams): void {
   ball.vy = dir.y * params.speed;
   ball.vz = Math.max(0, params.loft);
   ball.spin = Math.max(-1.2, Math.min(1.2, params.spin));
+  ball.topspin = Math.max(-1.2, Math.min(1.2, params.topspin ?? 0));
   ball.inGoal = null;
 }
 
@@ -189,11 +202,78 @@ function confineInsideGoalNet(ball: BallState, goal: GoalBounds): void {
   }
 }
 
-export function stepBallPhysics(ball: BallState, dt: number): BallEvent[] {
-  const events: BallEvent[] = [];
-  const prevY = ball.y;
+function resolveOuterGoalNetCollision(
+  ball: BallState,
+  prevX: number,
+  prevY: number,
+  prevZ: number,
+  goal: GoalBounds,
+): void {
+  if (ball.inGoal !== null) return;
 
-  // 1. Efeito Magnus (curva perpendicular ao vetor velocidade horizontal)
+  const r = ball.radius;
+  const minY = Math.min(goal.lineY, goal.backY);
+  const maxY = Math.max(goal.lineY, goal.backY);
+
+  // Só interessa se a bola está dentro da projeção horizontal da caixa do gol (atrás da linha)
+  const insideY =
+    goal.side === 'top'
+      ? ball.y < goal.lineY - 0.02 && ball.y > goal.backY - r
+      : ball.y > goal.lineY + 0.02 && ball.y < goal.backY + r;
+  const insideX = ball.x > goal.leftX - r && ball.x < goal.rightX + r;
+
+  if (!insideX || !insideY) return;
+
+  const netRestitution = 0.34;
+
+  // 1. Bola caindo no teto externo da rede (depois de passar por cima do travessão)
+  if (prevZ >= goal.height + r * 0.5 && ball.z < goal.height + r) {
+    ball.z = goal.height + r;
+    if (ball.vz < 0) {
+      ball.vz = -ball.vz * netRestitution;
+    }
+    ball.vx *= 0.72;
+    ball.vy *= 0.72;
+    return;
+  }
+
+  // Abaixo da altura do teto da rede: checa redes laterais e rede traseira pelo lado de fora
+  if (ball.z >= goal.height + r) return;
+
+  // Lateral esquerda externa
+  if (prevX <= goal.leftX - r * 0.5 && ball.x > goal.leftX - r) {
+    ball.x = goal.leftX - r;
+    if (ball.vx > 0) ball.vx = -ball.vx * netRestitution;
+    ball.vy *= 0.65;
+    return;
+  }
+
+  // Lateral direita externa
+  if (prevX >= goal.rightX + r * 0.5 && ball.x < goal.rightX + r) {
+    ball.x = goal.rightX + r;
+    if (ball.vx < 0) ball.vx = -ball.vx * netRestitution;
+    ball.vy *= 0.65;
+    return;
+  }
+
+  // Rede traseira externa
+  if (goal.side === 'top' && prevY <= minY - r * 0.5 && ball.y > minY - r) {
+    ball.y = minY - r;
+    if (ball.vy > 0) ball.vy = -ball.vy * netRestitution;
+    ball.vx *= 0.65;
+  } else if (goal.side === 'bottom' && prevY >= maxY + r * 0.5 && ball.y < maxY + r) {
+    ball.y = maxY + r;
+    if (ball.vy < 0) ball.vy = -ball.vy * netRestitution;
+    ball.vx *= 0.65;
+  }
+}
+
+function stepBallPhysicsSubstep(ball: BallState, dt: number, events: BallEvent[]): void {
+  const prevX = ball.x;
+  const prevY = ball.y;
+  const prevZ = ball.z;
+
+  // 1. Efeito Magnus lateral + Topspin/Backspin vertical
   const horizontalSpeed = length({ x: ball.vx, y: ball.vy });
   if (horizontalSpeed > 0.5 && Math.abs(ball.spin) > 0.005) {
     // Em coordenadas de tela (Y cresce para baixo):
@@ -208,22 +288,32 @@ export function stepBallPhysics(ball: BallState, dt: number): BallEvent[] {
     ball.vy += perpY * magnusAccel * dt;
   }
 
-  // 2. Integração de posição
+  // 2. Integração de posição horizontal
   ball.x += ball.vx * dt;
   ball.y += ball.vy * dt;
 
-  // 3. Gravidade e quique no eixo vertical Z
+  // 3. Gravidade, topspin/backspin no ar e quique no eixo vertical Z
   if (ball.z > 0 || ball.vz > 0) {
-    ball.vz -= BALL_CONSTANTS.GRAVITY * dt;
+    const topspinAccel =
+      ball.z > 0.04 && horizontalSpeed > 0.8
+        ? ball.topspin * BALL_CONSTANTS.TOPSPIN_GRAVITY * horizontalSpeed
+        : 0;
+    ball.vz -= (BALL_CONSTANTS.GRAVITY + topspinAccel) * dt;
     ball.z += ball.vz * dt;
 
     if (ball.z <= 0) {
       ball.z = 0;
       if (Math.abs(ball.vz) > 1.2) {
         const impact = Math.min(1, Math.abs(ball.vz) / 10);
+        // Backspin amortece o quique e freia; topspin dá quique mais vivo
+        const bounceHorizFactor = Math.max(
+          0.74,
+          Math.min(1.04, 0.91 + ball.topspin * 0.09),
+        );
         ball.vz = -ball.vz * BALL_CONSTANTS.BOUNCE_RESTITUTION;
-        ball.vx *= 0.91;
-        ball.vy *= 0.91;
+        ball.vx *= bounceHorizFactor;
+        ball.vy *= bounceHorizFactor;
+        ball.topspin *= 0.55;
         events.push({ type: 'bounce', intensity: impact });
       } else {
         ball.vz = 0;
@@ -231,7 +321,7 @@ export function stepBallPhysics(ball: BallState, dt: number): BallEvent[] {
     }
   }
 
-  // 4. Arrasto (grama vs ar) e decaimento do spin
+  // 4. Arrasto (grama vs ar) e decaimento dos spins
   const isAirborne = ball.z > 0.02;
   const drag = isAirborne ? BALL_CONSTANTS.AIR_DRAG : BALL_CONSTANTS.GROUND_DRAG;
   const dragFactor = Math.exp(-drag * dt);
@@ -243,20 +333,27 @@ export function stepBallPhysics(ball: BallState, dt: number): BallEvent[] {
     : BALL_CONSTANTS.SPIN_DECAY_GROUND;
   ball.spin *= Math.exp(-spinDecay * dt);
 
+  const topspinDecay = isAirborne
+    ? BALL_CONSTANTS.TOPSPIN_DECAY_AIR
+    : BALL_CONSTANTS.TOPSPIN_DECAY_GROUND;
+  ball.topspin *= Math.exp(-topspinDecay * dt);
+
   const newSpeed = Math.hypot(ball.vx, ball.vy);
   if (!isAirborne && newSpeed < BALL_CONSTANTS.STOP_SPEED_THRESHOLD) {
     ball.vx = 0;
     ball.vy = 0;
     ball.spin = 0;
+    ball.topspin = 0;
   }
 
   ball.rotation += (newSpeed * 0.55 + Math.abs(ball.spin) * 4.5) * dt;
 
-  // 5. Traves e detecção de gol (topo e base)
+  // 5. Traves, travessão, detecção de gol e rede externa (topo e base)
   for (const goal of [PITCH.topGoal, PITCH.bottomGoal]) {
     resolvePostCollision(ball, goal.leftX, goal.lineY, events);
     resolvePostCollision(ball, goal.rightX, goal.lineY, events);
     checkGoalCrossing(ball, prevY, goal, events);
+    resolveOuterGoalNetCollision(ball, prevX, prevY, prevZ, goal);
   }
 
   if (ball.inGoal === 'top') {
@@ -286,8 +383,19 @@ export function stepBallPhysics(ball: BallState, dt: number): BallEvent[] {
       ball.vy = -Math.abs(ball.vy) * 0.55;
     }
   }
+}
 
-  // 6. Rastro da bola
+export function stepBallPhysics(ball: BallState, dt: number): BallEvent[] {
+  const events: BallEvent[] = [];
+  const substeps = Math.max(1, BALL_CONSTANTS.SUBSTEPS);
+  const subDt = dt / substeps;
+
+  for (let s = 0; s < substeps; s++) {
+    stepBallPhysicsSubstep(ball, subDt, events);
+  }
+
+  // 6. Rastro da bola (1 ponto por tick principal)
+  const newSpeed = Math.hypot(ball.vx, ball.vy);
   for (const p of ball.trail) {
     p.age += dt;
   }

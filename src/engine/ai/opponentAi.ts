@@ -3,6 +3,7 @@ import { type PlayerState } from '@/engine/match/player';
 import { type MatchFieldActor } from '@/engine/ai/formations';
 import { computeLeadPassTarget } from '@/engine/ai/teammateAi';
 import { kickBall, type BallState } from '@/engine/physics/ball';
+import { isBodyShieldingBall } from '@/engine/physics/collisions';
 import { distance, normalize, type Vec2 } from '@/engine/physics/vector2';
 
 export interface OpponentAiStepResult {
@@ -309,14 +310,16 @@ export function stepOpponentAi(
       awayCarrier.x + Math.cos(awayCarrier.facing) * OPPONENT_AI_CONSTANTS.DRIBBLE_OFFSET;
     const targetBallY =
       awayCarrier.y + Math.sin(awayCarrier.facing) * OPPONENT_AI_CONSTANTS.DRIBBLE_OFFSET;
-    const pull = Math.min(1, 18 * dt);
+    const pull = Math.min(1, 14 * dt);
     ball.x += (targetBallX - ball.x) * pull;
     ball.y += (targetBallY - ball.y) * pull;
     ball.vx = awayCarrier.vx;
     ball.vy = awayCarrier.vy;
     ball.z = Math.max(0, ball.z - 8 * dt);
     ball.vz = 0;
-    ball.spin *= 0.7;
+    ball.spin *= 0.72;
+    ball.topspin *= 0.72;
+    ball.rotation += Math.hypot(awayCarrier.vx, awayCarrier.vy) * 0.56 * dt;
 
     const nearestHomeThreat = Math.min(distUser, bestHomeDist);
     const inShootZone =
@@ -380,12 +383,15 @@ export function stepOpponentAi(
       steerActorToward(presser, pressTarget, presser.maxSpeed * 1.04, dt);
 
       const postDist = distance(presser, carrierPos);
+      const distToBall = distance(presser, ball);
+      const shielded = isBodyShieldingBall(carrierPos, ball, presser);
       if (player.hasBall) {
-        if (
-          player.kickCooldown <= 0 &&
-          postDist <= OPPONENT_AI_CONSTANTS.TACKLE_RANGE_VS_USER
-        ) {
+        const canReachUserBall =
+          (!shielded && postDist <= OPPONENT_AI_CONSTANTS.TACKLE_RANGE_VS_USER) ||
+          distToBall <= 0.76;
+        if (player.kickCooldown <= 0 && canReachUserBall) {
           player.hasBall = false;
+          player.firstTouchTimer = 0;
           player.isCharging = false;
           player.chargeTime = 0;
           player.kickCooldown = 0.65;
@@ -396,10 +402,10 @@ export function stepOpponentAi(
           tackledBy = 'away';
         }
       } else if (homeCarrier) {
-        if (
-          homeCarrier.tackleImmunityTimer <= 0 &&
-          postDist <= OPPONENT_AI_CONSTANTS.TACKLE_RANGE_VS_AI
-        ) {
+        const canReachAllyBall =
+          (!shielded && postDist <= OPPONENT_AI_CONSTANTS.TACKLE_RANGE_VS_AI) ||
+          distToBall <= 0.78;
+        if (homeCarrier.tackleImmunityTimer <= 0 && canReachAllyBall) {
           homeCarrier.hasBall = false;
           homeCarrier.holdBallTimer = 0;
           homeCarrier.kickCooldown = 0.78;

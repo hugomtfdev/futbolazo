@@ -5,6 +5,10 @@ import {
   type BallState,
 } from '@/engine/physics/ball';
 import {
+  resolveBodyCollisions,
+  type PhysicsBody,
+} from '@/engine/physics/collisions';
+import {
   createPlayer,
   PLAYER_CONSTANTS,
   stepPlayer,
@@ -262,6 +266,11 @@ export class TrainingArenaEngine {
     this.pendingReleaseShot = false;
     this.pendingQuickPass = false;
 
+    if (playerResult.firstTouch) {
+      this.sound.playBounce(0.28);
+      this.spawnGrassBurst(this.ball.x, this.ball.y, 4);
+    }
+
     if (playerResult.kicked) {
       this.sound.playKick(playerResult.kickPower);
       this.spawnGrassBurst(this.ball.x, this.ball.y, 6);
@@ -304,6 +313,46 @@ export class TrainingArenaEngine {
       this.spawnSparks(this.ball.x, this.ball.y, '#38bdf8', 10);
       this.showCallout('DEFENDEU!', 'Belo reflexo do goleiro', '#38bdf8', 1.2);
     }
+
+    // Colisão corpo-a-corpo do jogador contra goleiro e barreira na Arena de Treino
+    const arenaBodies: PhysicsBody[] = [
+      {
+        id: 'user',
+        team: 'home',
+        x: this.player.x,
+        y: this.player.y,
+        vx: this.player.vx,
+        vy: this.player.vy,
+        radius: this.player.radius,
+        hasBall: this.player.hasBall,
+        isUser: true,
+      },
+      {
+        id: 'gk',
+        team: 'away',
+        x: this.goalkeeper.x,
+        y: this.goalkeeper.y,
+        vx: this.goalkeeper.vx,
+        vy: this.goalkeeper.vy,
+        radius: this.goalkeeper.radius,
+        isGoalkeeper: true,
+      },
+      ...this.wall.map((dummy, idx) => ({
+        id: `wall-${idx}`,
+        team: 'away' as const,
+        x: dummy.x,
+        y: dummy.y,
+        vx: 0,
+        vy: 0,
+        radius: dummy.radius,
+        mass: 100,
+      })),
+    ];
+    resolveBodyCollisions(arenaBodies, 2);
+    this.player.x = arenaBodies[0].x;
+    this.player.y = arenaBodies[0].y;
+    this.player.vx = arenaBodies[0].vx;
+    this.player.vy = arenaBodies[0].vy;
 
     const ballSpeed = Math.hypot(this.ball.vx, this.ball.vy);
     if (this.autoResetTimer > 0) {

@@ -78,6 +78,16 @@
 
 ---
 
+## Sprint 2.6 — Overhaul de Gameplay (Simulação Arcade Responsiva) *(Em andamento)*
+*Objetivo: elevar drasticamente física, colisões, controles, IA dos 21 jogadores e IA do goleiro antes da Sprint 3, consolidando a gameplay em campo como diferencial central do Futbolazo.*
+- [x] **G1 — Física da Bola 2.0, Sub-stepping, Condução Real & Colisões:** Sub-stepping 4× contra *tunneling*, topspin/backspin, rede externa sólida, colisões corpo-a-corpo (22 atletas), desvios/bloqueios bola-corpo contínuos, proteção corporal e condução dinâmica com inércia de giro e primeiro toque real
+- [ ] **G2 — Controles Expressivos, Chutes/Passes, Drible & Bote Real:** Input buffering/chute de primeira, cabeceio aéreo, rasteiro vs colocado vs cavadinha (mantendo curva por Scroll/`Q`/`E`), passe carregável com assistência direcional, enfiada/lançamento alto, adiantada de drible e bote físico com impulso (*lunge*)
+- [ ] **G3 — IA dos 21 Jogadores 2.0:** Análise de linha de passe (bloqueio/lob/desafogo), movimentação ofensiva sem bola (facão, triangulação, *overlap*, área), marcação *jockey* coordenada, condução com desvio de obstáculos e finalização inteligente
+- [ ] **G4 — IA do Goleiro 2.0:** Previsão física real (com curva e altura), encaixe vs espalmada lateral, posse e reposição viva, saída 1v1 (*sweeper*) e hitbox de cápsula no mergulho
+- [ ] **G5 — Fluxo Completo, Faltas/Pênaltis, Kickoff Real & Game Feel:** Saída de bola autêntica, faltas com barreira e pênaltis em partida, câmera *look-ahead* e *hitstop*/áudio por tipo de impacto
+
+---
+
 ## Sprint 3 — Loop de Carreira & Liga Brasileira Fictícia
 *Objetivo: transformar a partida em um jogo de carreira contínuo.*
 - [ ] Tela de Criação de Atleta (nome, aparência/cor, posição, 16 anos, atributos iniciais)

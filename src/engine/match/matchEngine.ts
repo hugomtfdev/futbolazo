@@ -5,7 +5,13 @@ import {
   type BallState,
 } from '@/engine/physics/ball';
 import {
+  resolveBallBodyCollisions,
+  resolveBodyCollisions,
+  type PhysicsBody,
+} from '@/engine/physics/collisions';
+import {
   createPlayer,
+  PLAYER_CONSTANTS,
   stepPlayer,
   type PlayerState,
 } from '@/engine/match/player';
@@ -515,6 +521,11 @@ export class MatchEngine {
           this.lastTouchActor = 'user';
         }
 
+        if (playerResult.firstTouch) {
+          this.sound.playBounce(0.28);
+          this.spawnGrassBurst(this.ball.x, this.ball.y, 4);
+        }
+
         if (playerResult.kicked && playerResult.kickKind) {
           const actionKind = classifyUserKick(
             playerResult.kickKind,
@@ -545,8 +556,9 @@ export class MatchEngine {
       this.pendingQuickPass = false;
       this.pendingUserTackle = false;
 
-      // 4. Física 2.5D da bola e gols (Norte e Sul) — roda quando a bola está livre
+      // 4. Física 2.5D da bola (sub-stepping), bloqueios/desvios em corpos e gols (Norte e Sul)
       if (simulateBallAndGks && !this.player.hasBall && !aiHasBall) {
+        const prevBallPos: Vec2 = { x: this.ball.x, y: this.ball.y };
         const events = stepBallPhysics(this.ball, dt);
         for (const evt of events) {
           if (evt.type === 'bounce') {
@@ -562,6 +574,30 @@ export class MatchEngine {
             this.showCallout('NA TRAVE!', 'Quase gol!', '#facc15', 1.2);
           } else if (evt.type === 'goal') {
             this.handleGoal(evt.side, evt.speed);
+          }
+        }
+
+        if (this.rules.phase === 'playing' && this.ball.inGoal === null) {
+          const bodies = this.collectPhysicsBodies();
+          const deflection = resolveBallBodyCollisions(this.ball, prevBallPos, bodies);
+          if (deflection) {
+            this.lastTouchTeam = deflection.team;
+            this.lastTouchActor = deflection.isUser
+              ? 'user'
+              : deflection.team === 'home'
+                ? 'home_ai'
+                : 'away_ai';
+            if (deflection.team === 'away') {
+              this.userAssistWindow = null;
+              if (this.pendingUserAction?.kind === 'shot') {
+                this.pendingUserAction = null;
+              }
+            }
+            this.sound.playBounce(Math.min(1, 0.35 + deflection.intensity * 0.65));
+            this.spawnGrassBurst(deflection.x, deflection.y, 6);
+            if (deflection.intensity > 0.55) {
+              this.triggerShake(0.08, 2.0 * deflection.intensity);
+            }
           }
         }
       }
@@ -616,6 +652,13 @@ export class MatchEngine {
           actor.vy *= Math.exp(-8 * dt);
         }
       }
+
+      // 6.5. Colisão física corpo-a-corpo (ombro-a-ombro entre os 22 atletas)
+      if (this.rules.phase === 'playing') {
+        const bodies = this.collectPhysicsBodies();
+        resolveBodyCollisions(bodies, 2);
+        this.applyPhysicsBodies(bodies);
+      }
     }
 
     this.netRippleTop = Math.max(0, this.netRippleTop - dt * 1.4);
@@ -635,6 +678,92 @@ export class MatchEngine {
     if (this.hudEmitTimer >= 0.08) {
       this.hudEmitTimer = 0;
       this.emitHud();
+    }
+  }
+
+  private collectPhysicsBodies(): PhysicsBody[] {
+    const bodies: PhysicsBody[] = [
+      {
+        id: 'user',
+        team: 'home',
+        x: this.player.x,
+        y: this.player.y,
+        vx: this.player.vx,
+        vy: this.player.vy,
+        radius: this.player.radius,
+        hasBall: this.player.hasBall,
+        kickCooldown: this.player.kickCooldown,
+        isUser: true,
+      },
+    ];
+
+    for (const actor of this.fieldActors) {
+      bodies.push({
+        id: actor.id,
+        team: actor.team,
+        x: actor.x,
+        y: actor.y,
+        vx: actor.vx,
+        vy: actor.vy,
+        radius: PLAYER_CONSTANTS.RADIUS,
+        hasBall: actor.hasBall,
+        kickCooldown: actor.kickCooldown,
+      });
+    }
+
+    bodies.push(
+      {
+        id: 'away-gk',
+        team: 'away',
+        x: this.awayGoalkeeper.x,
+        y: this.awayGoalkeeper.y,
+        vx: this.awayGoalkeeper.vx,
+        vy: this.awayGoalkeeper.vy,
+        radius: this.awayGoalkeeper.radius,
+        isGoalkeeper: true,
+      },
+      {
+        id: 'home-gk',
+        team: 'home',
+        x: this.homeGoalkeeper.x,
+        y: this.homeGoalkeeper.y,
+        vx: this.homeGoalkeeper.vx,
+        vy: this.homeGoalkeeper.vy,
+        radius: this.homeGoalkeeper.radius,
+        isGoalkeeper: true,
+      },
+    );
+
+    return bodies;
+  }
+
+  private applyPhysicsBodies(bodies: PhysicsBody[]): void {
+    const userBody = bodies[0];
+    this.player.x = userBody.x;
+    this.player.y = userBody.y;
+    this.player.vx = userBody.vx;
+    this.player.vy = userBody.vy;
+
+    const actorCount = this.fieldActors.length;
+    for (let i = 0; i < actorCount; i++) {
+      const actor = this.fieldActors[i];
+      const b = bodies[1 + i];
+      actor.x = b.x;
+      actor.y = b.y;
+      actor.vx = b.vx;
+      actor.vy = b.vy;
+    }
+
+    const awayGkBody = bodies[1 + actorCount];
+    if (!this.awayGoalkeeper.diving) {
+      this.awayGoalkeeper.x = awayGkBody.x;
+      this.awayGoalkeeper.y = awayGkBody.y;
+    }
+
+    const homeGkBody = bodies[2 + actorCount];
+    if (!this.homeGoalkeeper.diving) {
+      this.homeGoalkeeper.x = homeGkBody.x;
+      this.homeGoalkeeper.y = homeGkBody.y;
     }
   }
 
