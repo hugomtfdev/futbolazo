@@ -19,6 +19,7 @@ const INITIAL_HUD: ArenaHudSnapshot = {
   stamina: 100,
   chargeRatio: 0,
   curveSetting: 0,
+  shotStyle: 'normal',
   ballSpeedKmh: 0,
   drill: 'freeplay',
   muted: false,
@@ -179,10 +180,46 @@ export function TrainingArenaScreen({ onExit }: TrainingArenaScreenProps) {
             <span
               className="absolute h-3 w-3 rounded-full border border-white bg-[#dc2626] shadow transition-transform duration-75"
               style={{
-                transform: `translate(${-hud.curveSetting * 12}px, 0px)`,
+                transform: `translate(${-hud.curveSetting * 12}px, ${
+                  hud.shotStyle === 'chip' ? 8 : hud.shotStyle === 'low' ? -7 : 0
+                }px)`,
               }}
             />
           </button>
+
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[10px] font-extrabold text-[#475569]">
+              CHUTE (F)
+            </span>
+            <div className="flex overflow-hidden rounded border border-[#475569] bg-[#334155] p-0.5 text-[10px] font-black">
+              {(
+                [
+                  { id: 'low', label: 'Rast.' },
+                  { id: 'normal', label: 'Norm.' },
+                  { id: 'chip', label: 'Cavad.' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => engineRef.current?.setShotStyle(opt.id)}
+                  className={`cursor-pointer rounded-sm px-1.5 py-0.5 transition ${
+                    hud.shotStyle === opt.id
+                      ? opt.id === 'chip'
+                        ? 'bg-[#7c3aed] text-white'
+                        : opt.id === 'low'
+                          ? 'bg-[#0284c7] text-white'
+                          : 'bg-[#16a34a] text-white'
+                      : 'text-slate-200 hover:bg-white/10'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="h-8 w-px bg-[#94a3b8]" />
 
           <div className="w-32">
             <div className="flex items-center justify-between text-[11px] font-extrabold">
@@ -233,11 +270,13 @@ export function TrainingArenaScreen({ onExit }: TrainingArenaScreenProps) {
 
         {/* Guia discreto de controles */}
         <div className="hidden rounded border border-black/40 bg-[#1a1f24]/82 px-3 py-1.5 text-xs font-semibold text-slate-200 shadow-lg md:block">
-          <span className="font-extrabold text-white">WASD</span> Mover ·{' '}
-          <span className="font-extrabold text-white">Shift</span> Sprint ·{' '}
-          <span className="font-extrabold text-[#4ade80]">Botão Esq.</span> Segurar Chute ·{' '}
-          <span className="font-extrabold text-[#38bdf8]">Botão Dir.</span> Passe ·{' '}
-          <span className="font-extrabold text-[#facc15]">Q / E / Scroll</span> Curva ·{' '}
+          <span className="font-extrabold text-white">WASD+Shift</span> Correr ·{' '}
+          <span className="font-extrabold text-[#4ade80]">Esq.</span> Chute ·{' '}
+          <span className="font-extrabold text-[#38bdf8]">Dir.</span> Passe ·{' '}
+          <span className="font-extrabold text-[#c084fc]">X</span> Lob ·{' '}
+          <span className="font-extrabold text-white">Espaço</span> Drible ·{' '}
+          <span className="font-extrabold text-[#facc15]">F</span> Rasteiro/Cavadinha ·{' '}
+          <span className="font-extrabold text-[#facc15]">Q/E/Scroll</span> Curva ·{' '}
           <span className="font-extrabold text-white">R</span> Reset
         </div>
       </div>

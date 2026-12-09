@@ -4,6 +4,17 @@ Registro cronológico das decisões, entregas e aprendizados da nossa dupla indi
 
 ---
 
+## [2026-12-09] — Sprint 2.6 (G2): Controles Expressivos, Rasteiro/Cavadinha, Passe Assistido, Cabeceio & Bote Físico
+### Entregas Realizadas
+- **Arsenal de Chutes & Curva Tática (`src/engine/match/player.ts`):** Três estilos selecionáveis via **`F`** (ou atalho `Ctrl` para rasteiro instantâneo), mantendo a curva por **Scroll / `Q` / `E`**: **Rasteiro** (`low`, mais veloz, rente ao gramado com topspin), **Normal/Colocado** (`normal`) e **Cavadinha** (`chip`, arco alto com backspin que freia no quique).
+- **Passe Carregável com Assistência Direcional & Enfiada Alta (`src/engine/match/player.ts`, `src/engine/match/matchEngine.ts`):** Botão Direito com a bola agora carrega força progressiva (`13–27.5 m/s`) com seleção inteligente do companheiro no cone do cursor (`findAssistedPassTarget` — 80% assistência + 20% toque manual) e tecla **`X`** dispara lançamento/enfiada por cima (`lob_pass`) com backspin.
+- **Input Buffering, Chute de Primeira & Cabeceio Aéreo (`src/engine/match/player.ts`):** Pré-carregamento até `5m` antes de a bola chegar + janela de buffer de `0.35s` para executar voleios/passes de primeira e **cabeceios aéreos** (`z` entre `1.15m` e `2.55m`) com salto visual.
+- **Drible Rápido & Bote Físico (*Lunge Tackle*) (`src/engine/match/player.ts`, `src/engine/ai/opponentAi.ts`):** **`Espaço` com a bola** dispara adiantada/arrancada explosiva (*knock-on*); **Botão Direito sem a bola** dispara bote físico com impulso para frente, empurrão na dividida e bola espirrando viva no limite do alcance (sem conflitar com passe).
+- **HUD Diegético & UI (`src/engine/renderer/arenaRenderer.ts`, `src/ui/screens/QuickMatchScreen.tsx`, `src/ui/screens/TrainingArenaScreen.tsx`):** Prévia de trajetória adaptada ao estilo de chute, anel ciano sob o companheiro-alvo da assistência de passe, barra de carregamento ciano para passe, elevação do salto de cabeceio, anel de bote e seletor `CHUTE (F)` com ponto de impacto vertical na bola.
+- **Testes:** 7 novos testes unitários em `tests/physics/controlsAndActions.test.ts` (`68/68` passando).
+
+---
+
 ## [2026-12-08] — Sprint 2.6 (G1): Física da Bola 2.0, Colisões 2.5D & Condução Dinâmica
 ### Decisão Criativa
 - Antes de abrir o loop de carreira (Sprint 3), iniciamos a **Sprint 2.6 — Overhaul de Gameplay (G1–G5)** em estilo **Simulação Arcade Responsiva** para elevar drasticamente física, colisões, controles e IA como principal diferencial frente ao *New Star Soccer 5*.

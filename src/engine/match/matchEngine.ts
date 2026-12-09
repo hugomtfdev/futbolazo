@@ -11,9 +11,12 @@ import {
 } from '@/engine/physics/collisions';
 import {
   createPlayer,
+  findAssistedPassTarget,
   PLAYER_CONSTANTS,
   stepPlayer,
+  type PassAssistTarget,
   type PlayerState,
+  type ShotStyle,
 } from '@/engine/match/player';
 import {
   createGoalkeeper,
@@ -91,6 +94,7 @@ export interface MatchHudSnapshot {
   stats: PlayerMatchStats;
   stamina: number;
   curveSetting: number;
+  shotStyle: ShotStyle;
   ballSpeedKmh: number;
   muted: boolean;
   fps: number;
@@ -167,10 +171,16 @@ export class MatchEngine {
   private mouseScreen: Vec2 = { x: 0, y: 0 };
   private aimWorld: Vec2 = { x: PITCH.centerX, y: 0 };
   private leftMouseDown = false;
+  private rightMouseDown = false;
   private pendingReleaseShot = false;
+  private pendingReleasePass = false;
   private pendingQuickPass = false;
+  private pendingLobPass = false;
+  private pendingKnockOn = false;
   private pendingUserTackle = false;
   private curveSetting = 0;
+  private shotStyle: ShotStyle = 'normal';
+  private passAssistTarget: PassAssistTarget | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -254,6 +264,25 @@ export class MatchEngine {
   public resetCurve(): void {
     this.curveSetting = 0;
     this.emitHud();
+  }
+
+  public setShotStyle(style: ShotStyle): void {
+    this.shotStyle = style;
+    this.emitHud();
+  }
+
+  public cycleShotStyle(): void {
+    const order: ShotStyle[] = ['normal', 'low', 'chip'];
+    const idx = order.indexOf(this.shotStyle);
+    this.shotStyle = order[(idx + 1) % order.length];
+    this.emitHud();
+  }
+
+  private getEffectiveShotStyle(): ShotStyle {
+    if (this.keys.has('ControlLeft') || this.keys.has('ControlRight')) {
+      return 'low';
+    }
+    return this.shotStyle;
   }
 
   private setupKickoffPositions(): void {
@@ -488,6 +517,24 @@ export class MatchEngine {
           (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0) -
           (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0);
 
+        const distUserBall = Math.hypot(this.player.x - this.ball.x, this.player.y - this.ball.y);
+        if (this.player.hasBall || (!aiHasBall && distUserBall <= PLAYER_CONSTANTS.PRE_CHARGE_BALL_RANGE)) {
+          const homeAllies = this.fieldActors.filter((a) => a.team === 'home');
+          const passChargeRatio = this.player.isChargingPass
+            ? this.player.passChargeTime / PLAYER_CONSTANTS.MAX_PASS_CHARGE_TIME
+            : 0.35;
+          this.passAssistTarget = findAssistedPassTarget(
+            this.player,
+            this.aimWorld,
+            homeAllies,
+            passChargeRatio,
+          );
+        } else {
+          this.passAssistTarget = null;
+        }
+
+        const effectiveShotStyle = this.getEffectiveShotStyle();
+
         const playerResult = stepPlayer(
           this.player,
           this.ball,
@@ -499,6 +546,13 @@ export class MatchEngine {
             chargingShot: this.leftMouseDown,
             releaseShot: this.pendingReleaseShot,
             quickPass: this.pendingQuickPass,
+            chargingPass: this.rightMouseDown,
+            releasePass: this.pendingReleasePass,
+            lobPass: this.pendingLobPass,
+            knockOn: this.pendingKnockOn,
+            tackleLunge: this.pendingUserTackle,
+            shotStyle: effectiveShotStyle,
+            passAssistTarget: this.passAssistTarget,
             curveSetting: this.curveSetting,
           },
           dt,
@@ -526,9 +580,25 @@ export class MatchEngine {
           this.spawnGrassBurst(this.ball.x, this.ball.y, 4);
         }
 
+        if (playerResult.knockedOn) {
+          this.sound.playKick(0.32);
+          this.spawnGrassBurst(this.ball.x, this.ball.y, 7);
+          this.lastTouchTeam = 'home';
+          this.lastTouchActor = 'user';
+        }
+
+        if (playerResult.tackleStarted) {
+          this.sound.playBounce(0.45);
+          this.spawnGrassBurst(this.player.x, this.player.y, 8);
+        }
+
         if (playerResult.kicked && playerResult.kickKind) {
+          const statBaseKind: 'shot' | 'pass' =
+            playerResult.kickKind === 'shot' || playerResult.kickKind === 'header'
+              ? 'shot'
+              : 'pass';
           const actionKind = classifyUserKick(
-            playerResult.kickKind,
+            statBaseKind,
             this.ball.x,
             this.ball.y,
             this.ball.vx,
@@ -538,7 +608,11 @@ export class MatchEngine {
           this.lastTouchTeam = 'home';
           this.lastTouchActor = 'user';
           this.sound.playKick(playerResult.kickPower);
-          this.spawnGrassBurst(this.ball.x, this.ball.y, 6);
+          this.spawnGrassBurst(
+            this.ball.x,
+            this.ball.y,
+            playerResult.kickKind === 'header' ? 8 : 6,
+          );
         }
       } else {
         // Desacelera suavemente durante kickoff/comemoração/intervalo
@@ -546,6 +620,10 @@ export class MatchEngine {
         this.player.vy *= Math.exp(-8 * dt);
         this.player.isCharging = false;
         this.player.chargeTime = 0;
+        this.player.isChargingPass = false;
+        this.player.passChargeTime = 0;
+        this.player.bufferedAction = null;
+        this.passAssistTarget = null;
         if (this.player.kickAnimTimer > 0) {
           this.player.kickAnimTimer = Math.max(0, this.player.kickAnimTimer - dt);
         }
@@ -553,7 +631,10 @@ export class MatchEngine {
       }
 
       this.pendingReleaseShot = false;
+      this.pendingReleasePass = false;
       this.pendingQuickPass = false;
+      this.pendingLobPass = false;
+      this.pendingKnockOn = false;
       this.pendingUserTackle = false;
 
       // 4. Física 2.5D da bola (sub-stepping), bloqueios/desvios em corpos e gols (Norte e Sul)
@@ -801,9 +882,17 @@ export class MatchEngine {
     );
     this.pendingEarlySetPiece = false;
     this.leftMouseDown = false;
+    this.rightMouseDown = false;
     this.pendingReleaseShot = false;
+    this.pendingReleasePass = false;
     this.pendingQuickPass = false;
+    this.pendingLobPass = false;
+    this.pendingKnockOn = false;
     this.pendingUserTackle = false;
+    this.passAssistTarget = null;
+    this.player.isChargingPass = false;
+    this.player.passChargeTime = 0;
+    this.player.bufferedAction = null;
     this.passRequest.activeTimer = 0;
 
     this.sound.playWhistle('short');
@@ -893,7 +982,10 @@ export class MatchEngine {
     stepSetPieceActors(sp, this.fieldActors, dt);
 
     this.pendingReleaseShot = false;
+    this.pendingReleasePass = false;
     this.pendingQuickPass = false;
+    this.pendingLobPass = false;
+    this.pendingKnockOn = false;
     this.pendingUserTackle = false;
 
     const canEarlyTrigger =
@@ -1036,6 +1128,10 @@ export class MatchEngine {
       camera: this.camera,
       aimWorld: this.aimWorld,
       curveSetting: this.curveSetting,
+      shotStyle: this.getEffectiveShotStyle(),
+      passAssistTarget: this.passAssistTarget
+        ? { x: this.passAssistTarget.x, y: this.passAssistTarget.y }
+        : null,
       netRippleTop: this.netRippleTop,
       netRippleBottom: this.netRippleBottom,
       netImpactTopX: this.netImpactTopX,
@@ -1078,6 +1174,7 @@ export class MatchEngine {
       stats: snapshotPlayerMatchStats(this.playerStats),
       stamina: Math.round(this.player.stamina),
       curveSetting: this.curveSetting,
+      shotStyle: this.getEffectiveShotStyle(),
       ballSpeedKmh: Math.round(speedMs * 3.6),
       muted: this.sound.isMuted(),
       fps: Math.round(this.smoothedFps),
@@ -1188,6 +1285,10 @@ export class MatchEngine {
 
     if (e.code === 'KeyC') {
       this.resetCurve();
+    } else if (e.code === 'KeyF' && !e.repeat) {
+      this.cycleShotStyle();
+    } else if (e.code === 'KeyX' && !e.repeat && this.rules.phase === 'playing') {
+      this.pendingLobPass = true;
     } else if (e.code === 'Space') {
       e.preventDefault();
       if (this.rules.phase === 'halftime') {
@@ -1202,8 +1303,10 @@ export class MatchEngine {
         if (triggerPassRequest(this.passRequest)) {
           this.sound.playCallForPass();
         }
-      } else if (this.rules.phase === 'playing' && !this.player.hasBall) {
-        if (triggerPassRequest(this.passRequest)) {
+      } else if (this.rules.phase === 'playing') {
+        if (this.player.hasBall) {
+          this.pendingKnockOn = true;
+        } else if (triggerPassRequest(this.passRequest)) {
           this.sound.playCallForPass();
         }
       }
@@ -1233,9 +1336,15 @@ export class MatchEngine {
       return;
     }
     if (this.rules.phase !== 'playing') return;
+
+    const distToBall = Math.hypot(this.player.x - this.ball.x, this.player.y - this.ball.y);
+    const aiHasBall = this.fieldActors.some((a) => a.hasBall);
+    const canPreChargeBall =
+      this.player.hasBall ||
+      (!aiHasBall && distToBall <= PLAYER_CONSTANTS.PRE_CHARGE_BALL_RANGE);
+
     if (e.button === 0) {
-      const distToBall = Math.hypot(this.player.x - this.ball.x, this.player.y - this.ball.y);
-      if (!this.player.hasBall && distToBall > 1.75) {
+      if (!canPreChargeBall) {
         if (triggerPassRequest(this.passRequest)) {
           this.sound.playCallForPass();
         }
@@ -1243,10 +1352,11 @@ export class MatchEngine {
       }
       this.leftMouseDown = true;
     } else if (e.button === 2) {
-      if (!this.player.hasBall) {
+      if (canPreChargeBall) {
+        this.rightMouseDown = true;
+      } else {
         this.pendingUserTackle = true;
       }
-      this.pendingQuickPass = true;
     }
   };
 
@@ -1254,6 +1364,9 @@ export class MatchEngine {
     if (e.button === 0 && this.leftMouseDown) {
       this.leftMouseDown = false;
       this.pendingReleaseShot = true;
+    } else if (e.button === 2 && this.rightMouseDown) {
+      this.rightMouseDown = false;
+      this.pendingReleasePass = true;
     }
   };
 

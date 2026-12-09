@@ -2,6 +2,36 @@ import { PITCH } from '@/engine/match/pitch';
 import { type BallState, kickBall, type KickParams } from '@/engine/physics/ball';
 import { distance, normalize, type Vec2 } from '@/engine/physics/vector2';
 
+export type ShotStyle = 'low' | 'normal' | 'chip';
+
+export interface PassAssistCandidate {
+  id: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+}
+
+export interface PassAssistTarget {
+  id: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  leadX: number;
+  leadY: number;
+  dist: number;
+}
+
+export interface BufferedKickAction {
+  kind: 'shot' | 'pass' | 'lob_pass';
+  chargeRatio: number;
+  shotStyle: ShotStyle;
+  aimWorld: Vec2;
+  curveSetting: number;
+  timer: number;
+}
+
 export interface PlayerInput {
   moveX: number; // -1..1
   moveY: number; // -1..1
@@ -11,6 +41,20 @@ export interface PlayerInput {
   releaseShot: boolean;
   quickPass: boolean;
   curveSetting: number; // -1..1
+  /** Estilo de finalização selecionado (rasteiro, normal ou cavadinha) */
+  shotStyle?: ShotStyle;
+  /** Carregamento progressivo de passe (Botão Direito segurado) */
+  chargingPass?: boolean;
+  /** Soltura do passe carregado */
+  releasePass?: boolean;
+  /** Enfiada / lançamento por cima (tecla X) */
+  lobPass?: boolean;
+  /** Adiantada / drible rápido (Espaço com a bola) */
+  knockOn?: boolean;
+  /** Bote defensivo com impulso físico (Botão Direito sem a bola) */
+  tackleLunge?: boolean;
+  /** Companheiro selecionado pela assistência direcional de passe */
+  passAssistTarget?: PassAssistTarget | null;
 }
 
 export interface PlayerState {
@@ -26,12 +70,26 @@ export interface PlayerState {
   kickAnimTimer: number;
   chargeTime: number; // segundos segurando o chute (0..MAX_CHARGE_TIME)
   isCharging: boolean;
+  /** Carregamento progressivo do passe */
+  passChargeTime: number;
+  isChargingPass: boolean;
+  /** Ação em buffer (input buffering para chute/passe de primeira e cabeceio) */
+  bufferedAction: BufferedKickAction | null;
   stridePhase: number;
   jerseyNumber: number;
   /** Temporizador entre toques naturais de condução (dribble rhythm) */
   dribbleTouchTimer: number;
   /** Janela de amortecimento do primeiro toque ao dominar bola rápida/alta */
   firstTouchTimer: number;
+  /** Cooldown da adiantada de drible (knock-on) */
+  knockOnCooldown: number;
+  /** Temporizador ativo do bote defensivo físico (lunge) */
+  tackleTimer: number;
+  tackleCooldown: number;
+  tackleDirX: number;
+  tackleDirY: number;
+  /** Temporizador do salto de cabeceio (elevação visual + física aérea) */
+  headerJumpTimer: number;
 }
 
 export const PLAYER_CONSTANTS = {
@@ -49,16 +107,31 @@ export const PLAYER_CONSTANTS = {
   STAMINA_REGEN_PER_SEC: 14,
   CONTROL_DISTANCE: 1.05,
   MAX_CONTROL_HEIGHT: 1.25,
+  HEADER_MIN_HEIGHT: 1.15,
+  HEADER_MAX_HEIGHT: 2.55,
+  HEADER_RANGE: 1.72,
   DRIBBLE_OFFSET: 0.66,
   DRIBBLE_SPRINT_OFFSET: 1.04,
   DRIBBLE_TOUCH_INTERVAL_WALK: 0.17,
   DRIBBLE_TOUCH_INTERVAL_SPRINT: 0.22,
   FIRST_TOUCH_SPEED_THRESHOLD: 6.5,
   HARD_FIRST_TOUCH_REBOUND_SPEED: 22.0,
-  MAX_CHARGE_TIME: 0.95, // tempo para 100% da força
+  MAX_CHARGE_TIME: 0.95, // tempo para 100% da força do chute
+  MAX_PASS_CHARGE_TIME: 0.65, // tempo para 100% da força do passe
+  INPUT_BUFFER_WINDOW: 0.35, // segundos de input buffering para chute/passe de primeira
+  PRE_CHARGE_BALL_RANGE: 5.0, // distância máxima da bola para já iniciar carregamento antes dela chegar
   MIN_SHOT_SPEED: 13,
   MAX_SHOT_SPEED: 34,
+  MIN_PASS_SPEED: 13.0,
+  MAX_PASS_SPEED: 27.5,
   PASS_SPEED: 18.5,
+  KNOCK_ON_BALL_SPEED: 11.2,
+  KNOCK_ON_STAMINA_COST: 10,
+  KNOCK_ON_COOLDOWN: 0.55,
+  TACKLE_LUNGE_SPEED: 11.2,
+  TACKLE_DURATION: 0.24,
+  TACKLE_COOLDOWN: 0.58,
+  TACKLE_STAMINA_COST: 11,
 };
 
 export function createPlayer(x = PITCH.centerX, y = PITCH.centerY): PlayerState {
@@ -75,11 +148,82 @@ export function createPlayer(x = PITCH.centerX, y = PITCH.centerY): PlayerState 
     kickAnimTimer: 0,
     chargeTime: 0,
     isCharging: false,
+    passChargeTime: 0,
+    isChargingPass: false,
+    bufferedAction: null,
     stridePhase: 0,
     jerseyNumber: 10,
     dribbleTouchTimer: 0,
     firstTouchTimer: 0,
+    knockOnCooldown: 0,
+    tackleTimer: 0,
+    tackleCooldown: 0,
+    tackleDirX: 0,
+    tackleDirY: -1,
+    headerJumpTimer: 0,
   };
+}
+
+/**
+ * Seleciona o melhor companheiro no cone da mira para assistência direcional de passe.
+ */
+export function findAssistedPassTarget(
+  origin: Vec2,
+  aimWorld: Vec2,
+  candidates: readonly PassAssistCandidate[],
+  chargeRatio = 0.35,
+): PassAssistTarget | null {
+  const aimDx = aimWorld.x - origin.x;
+  const aimDy = aimWorld.y - origin.y;
+  const aimLen = Math.hypot(aimDx, aimDy);
+  if (aimLen < 0.4 || candidates.length === 0) return null;
+
+  const aimDirX = aimDx / aimLen;
+  const aimDirY = aimDy / aimLen;
+  // Cone de ~28° (cos(28°) ≈ 0.883)
+  const minCos = 0.88;
+  const preferredDist = 10 + Math.max(0, Math.min(1, chargeRatio)) * 24;
+
+  let best: PassAssistTarget | null = null;
+  let bestScore = -Infinity;
+
+  for (const c of candidates) {
+    const dx = c.x - origin.x;
+    const dy = c.y - origin.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 3.2 || dist > 46) continue;
+
+    const dirX = dx / dist;
+    const dirY = dy / dist;
+    const cosAngle = dirX * aimDirX + dirY * aimDirY;
+    if (cosAngle < minCos) continue;
+
+    // Quanto mais alinhado com a mira e próximo da distância desejada pelo carregamento, maior o score
+    const angleScore = (cosAngle - minCos) / (1 - minCos); // 0..1
+    const distMatch = 1 - Math.min(1, Math.abs(dist - preferredDist) / 28);
+    const cursorProximity = 1 - Math.min(1, distance(c, aimWorld) / 24);
+    const score = angleScore * 2.4 + distMatch * 0.75 + cursorProximity * 0.65;
+
+    if (score > bestScore) {
+      bestScore = score;
+      const estSpeed = Math.max(13, Math.min(26, 11 + dist * 0.38));
+      const travelTime = Math.min(0.95, dist / estSpeed);
+      const leadX = Math.max(2.5, Math.min(PITCH.width - 2.5, c.x + c.vx * travelTime * 0.62));
+      const leadY = Math.max(2.5, Math.min(PITCH.height - 2.5, c.y + c.vy * travelTime * 0.62));
+      best = {
+        id: c.id,
+        x: c.x,
+        y: c.y,
+        vx: c.vx,
+        vy: c.vy,
+        leadX,
+        leadY,
+        dist,
+      };
+    }
+  }
+
+  return best;
 }
 
 /**
@@ -102,6 +246,7 @@ export function buildShotParams(
   aimWorld: Vec2,
   chargeRatio: number,
   curveSetting: number,
+  shotStyle: ShotStyle = 'normal',
 ): KickParams {
   const clampedCharge = Math.max(0.08, Math.min(1, chargeRatio));
   const dir = normalize({
@@ -114,21 +259,43 @@ export function buildShotParams(
       ? { x: Math.cos(player.facing), y: Math.sin(player.facing) }
       : dir;
 
-  const speed =
+  const baseSpeed =
     PLAYER_CONSTANTS.MIN_SHOT_SPEED +
     (PLAYER_CONSTANTS.MAX_SHOT_SPEED - PLAYER_CONSTANTS.MIN_SHOT_SPEED) * clampedCharge;
 
-  // Altura cresce de forma progressiva: chutes fracos vão rasteiros, chutes fortes sobem
-  const loft = clampedCharge < 0.25 ? 0.5 : 1.4 + Math.pow(clampedCharge, 1.55) * 7.8;
+  if (shotStyle === 'low') {
+    // Chute rasteiro / chapa seca: mais veloz no chão, quase sem subir, leve topspin para manter baixa
+    return {
+      direction: safeDir,
+      speed: Math.min(36, baseSpeed * 1.06),
+      loft: 0.14 + clampedCharge * 0.55,
+      spin: curveSetting * (0.55 + clampedCharge * 0.45),
+      topspin: 0.45,
+    };
+  }
 
-  // Curva mais efetiva em chutes colocados/médios-fortes
+  if (shotStyle === 'chip') {
+    // Cavadinha (por cobertura): velocidade horizontal moderada, arco alto e backspin forte para frear no quique
+    return {
+      direction: safeDir,
+      speed: Math.max(10.5, baseSpeed * 0.58),
+      loft: 5.6 + clampedCharge * 3.9,
+      spin: curveSetting * 0.4,
+      topspin: -0.78,
+    };
+  }
+
+  // Normal / Colocado: curva progressiva de altura e leve topspin em chutes fortes para cair bonito
+  const loft = clampedCharge < 0.25 ? 0.5 : 1.4 + Math.pow(clampedCharge, 1.55) * 7.8;
   const spin = curveSetting * (0.65 + clampedCharge * 0.5);
+  const topspin = clampedCharge > 0.45 ? (clampedCharge - 0.45) * 0.65 : 0;
 
   return {
     direction: safeDir,
-    speed,
+    speed: baseSpeed,
     loft,
     spin,
+    topspin,
   };
 }
 
@@ -136,12 +303,96 @@ export function buildPassParams(
   player: PlayerState,
   aimWorld: Vec2,
   curveSetting: number,
+  chargeRatio = 0.35,
+  assistTarget: PassAssistTarget | null = null,
 ): KickParams {
-  const dir = normalize({
+  const clampedCharge = Math.max(0.05, Math.min(1, chargeRatio));
+  const manualDir = normalize({
     x: aimWorld.x - player.x,
     y: aimWorld.y - player.y,
   });
 
+  let finalDir =
+    manualDir.x === 0 && manualDir.y === 0
+      ? { x: Math.cos(player.facing), y: Math.sin(player.facing) }
+      : manualDir;
+
+  let speed =
+    PLAYER_CONSTANTS.MIN_PASS_SPEED +
+    (PLAYER_CONSTANTS.MAX_PASS_SPEED - PLAYER_CONSTANTS.MIN_PASS_SPEED) * clampedCharge;
+  let loft = clampedCharge > 0.72 ? (clampedCharge - 0.72) * 5.2 : 0.2;
+
+  if (assistTarget) {
+    const assistDir = normalize({
+      x: assistTarget.leadX - player.x,
+      y: assistTarget.leadY - player.y,
+    });
+    // 80% assistência direcional ao companheiro + 20% toque manual do cursor
+    finalDir = normalize({
+      x: assistDir.x * 0.8 + finalDir.x * 0.2,
+      y: assistDir.y * 0.8 + finalDir.y * 0.2,
+    });
+    const idealDistSpeed = Math.max(
+      PLAYER_CONSTANTS.MIN_PASS_SPEED,
+      Math.min(PLAYER_CONSTANTS.MAX_PASS_SPEED, 10.2 + assistTarget.dist * 0.42),
+    );
+    // Mistura velocidade ideal da distância com a intenção de força do carregamento
+    speed = idealDistSpeed * 0.68 + speed * 0.32;
+    if (assistTarget.dist > 24 && clampedCharge > 0.55) {
+      loft = Math.min(3.6, (assistTarget.dist - 22) * 0.18);
+    }
+  }
+
+  return {
+    direction: finalDir,
+    speed,
+    loft,
+    spin: curveSetting * 0.35,
+    topspin: 0.12,
+  };
+}
+
+export function buildLobPassParams(
+  player: PlayerState,
+  aimWorld: Vec2,
+  curveSetting: number,
+  assistTarget: PassAssistTarget | null = null,
+): KickParams {
+  const targetPoint = assistTarget
+    ? { x: assistTarget.leadX, y: assistTarget.leadY }
+    : aimWorld;
+  const dist = Math.max(8, Math.min(44, distance(player, targetPoint)));
+  const dir = normalize({
+    x: targetPoint.x - player.x,
+    y: targetPoint.y - player.y,
+  });
+  const safeDir =
+    dir.x === 0 && dir.y === 0
+      ? { x: Math.cos(player.facing), y: Math.sin(player.facing) }
+      : dir;
+
+  const speed = Math.max(13.5, Math.min(23.5, 9.8 + dist * 0.34));
+  const loft = Math.max(4.6, Math.min(8.2, 4.2 + dist * 0.11));
+
+  return {
+    direction: safeDir,
+    speed,
+    loft,
+    spin: curveSetting * 0.45,
+    topspin: -0.35, // leve backspin para a bola "morrer" na corrida do companheiro
+  };
+}
+
+export function buildHeaderParams(
+  player: PlayerState,
+  aimWorld: Vec2,
+  chargeRatio: number,
+): KickParams {
+  const clampedCharge = Math.max(0.15, Math.min(1, chargeRatio));
+  const dir = normalize({
+    x: aimWorld.x - player.x,
+    y: aimWorld.y - player.y,
+  });
   const safeDir =
     dir.x === 0 && dir.y === 0
       ? { x: Math.cos(player.facing), y: Math.sin(player.facing) }
@@ -149,18 +400,24 @@ export function buildPassParams(
 
   return {
     direction: safeDir,
-    speed: PLAYER_CONSTANTS.PASS_SPEED,
-    loft: 0.2,
-    spin: curveSetting * 0.35,
+    speed: 15.5 + clampedCharge * 10.5,
+    // Cabeceio firme tende a ir direcionado para o chão/ângulo sem isolar
+    loft: 0.35 + clampedCharge * 1.45,
+    spin: 0,
+    topspin: 0.55,
   };
 }
 
 export interface PlayerStepResult {
   kicked: boolean;
-  kickKind: 'shot' | 'pass' | null;
+  kickKind: 'shot' | 'pass' | 'lob_pass' | 'header' | null;
   kickPower: number; // 0..1
   /** True quando o jogador acabou de amortecer uma bola rápida/alta no primeiro toque */
   firstTouch: boolean;
+  /** True quando executou uma adiantada/drible rápido (Espaço com a bola) */
+  knockedOn: boolean;
+  /** True no frame em que iniciou um bote defensivo físico (lunge) */
+  tackleStarted: boolean;
 }
 
 export function stepPlayer(
@@ -171,9 +428,13 @@ export function stepPlayer(
   blockBallControl = false,
 ): PlayerStepResult {
   let kicked = false;
-  let kickKind: 'shot' | 'pass' | null = null;
+  let kickKind: 'shot' | 'pass' | 'lob_pass' | 'header' | null = null;
   let kickPower = 0;
   let firstTouch = false;
+  let knockedOn = false;
+  let tackleStarted = false;
+
+  const shotStyle: ShotStyle = input.shotStyle ?? 'normal';
 
   if (player.kickCooldown > 0) {
     player.kickCooldown = Math.max(0, player.kickCooldown - dt);
@@ -187,45 +448,101 @@ export function stepPlayer(
   if (player.firstTouchTimer > 0) {
     player.firstTouchTimer = Math.max(0, player.firstTouchTimer - dt);
   }
+  if (player.knockOnCooldown > 0) {
+    player.knockOnCooldown = Math.max(0, player.knockOnCooldown - dt);
+  }
+  if (player.tackleCooldown > 0) {
+    player.tackleCooldown = Math.max(0, player.tackleCooldown - dt);
+  }
+  if (player.tackleTimer > 0) {
+    player.tackleTimer = Math.max(0, player.tackleTimer - dt);
+  }
+  if (player.headerJumpTimer > 0) {
+    player.headerJumpTimer = Math.max(0, player.headerJumpTimer - dt);
+  }
+  if (player.bufferedAction) {
+    player.bufferedAction.timer -= dt;
+    if (player.bufferedAction.timer <= 0) {
+      player.bufferedAction = null;
+    }
+  }
 
-  // 1. Movimentação suave + Sprint / Stamina + Frenagem natural em cortes secos
+  // 1. Movimentação suave + Sprint / Stamina + Bote Físico (Lunge) + Frenagem em cortes secos
   const moveDir = normalize({ x: input.moveX, y: input.moveY });
   const isMoving = moveDir.x !== 0 || moveDir.y !== 0;
-  const canSprint = input.sprint && isMoving && player.stamina > 2;
+
+  // Inicia bote defensivo físico com impulso (sem a bola, fora de cooldown)
+  if (
+    input.tackleLunge &&
+    !player.hasBall &&
+    player.tackleTimer <= 0 &&
+    player.tackleCooldown <= 0 &&
+    player.stamina >= 6
+  ) {
+    const lungeTargetDir = isMoving
+      ? moveDir
+      : normalize({ x: ball.x - player.x, y: ball.y - player.y });
+    const safeLunge =
+      lungeTargetDir.x === 0 && lungeTargetDir.y === 0
+        ? { x: Math.cos(player.facing), y: Math.sin(player.facing) }
+        : lungeTargetDir;
+
+    player.tackleDirX = safeLunge.x;
+    player.tackleDirY = safeLunge.y;
+    player.tackleTimer = PLAYER_CONSTANTS.TACKLE_DURATION;
+    player.tackleCooldown = PLAYER_CONSTANTS.TACKLE_COOLDOWN;
+    player.kickAnimTimer = PLAYER_CONSTANTS.TACKLE_DURATION;
+    player.stamina = Math.max(0, player.stamina - PLAYER_CONSTANTS.TACKLE_STAMINA_COST);
+    player.facing = Math.atan2(safeLunge.y, safeLunge.x);
+    player.vx = safeLunge.x * PLAYER_CONSTANTS.TACKLE_LUNGE_SPEED;
+    player.vy = safeLunge.y * PLAYER_CONSTANTS.TACKLE_LUNGE_SPEED;
+    tackleStarted = true;
+  }
+
+  const isLunging = player.tackleTimer > 0;
+  const canSprint = !isLunging && input.sprint && isMoving && player.stamina > 2;
 
   if (canSprint) {
     player.stamina = Math.max(0, player.stamina - PLAYER_CONSTANTS.STAMINA_DRAIN_PER_SEC * dt);
-  } else {
+  } else if (!isLunging) {
     const regenRate = isMoving
       ? PLAYER_CONSTANTS.STAMINA_REGEN_PER_SEC * 0.55
       : PLAYER_CONSTANTS.STAMINA_REGEN_PER_SEC;
     player.stamina = Math.min(100, player.stamina + regenRate * dt);
   }
 
-  const baseMax = canSprint ? PLAYER_CONSTANTS.SPRINT_SPEED : PLAYER_CONSTANTS.BASE_SPEED;
-  let maxSpeed = player.hasBall
-    ? baseMax * PLAYER_CONSTANTS.DRIBBLE_SPEED_FACTOR
-    : baseMax;
+  if (isLunging) {
+    // Impulso explosivo inicial seguido de desaceleração natural no final do bote
+    const progress = 1 - player.tackleTimer / PLAYER_CONSTANTS.TACKLE_DURATION;
+    const speedFactor = progress < 0.55 ? 1.0 : Math.max(0.32, 1 - (progress - 0.55) * 1.6);
+    player.vx = player.tackleDirX * PLAYER_CONSTANTS.TACKLE_LUNGE_SPEED * speedFactor;
+    player.vy = player.tackleDirY * PLAYER_CONSTANTS.TACKLE_LUNGE_SPEED * speedFactor;
+  } else {
+    const baseMax = canSprint ? PLAYER_CONSTANTS.SPRINT_SPEED : PLAYER_CONSTANTS.BASE_SPEED;
+    let maxSpeed = player.hasBall
+      ? baseMax * PLAYER_CONSTANTS.DRIBBLE_SPEED_FACTOR
+      : baseMax;
 
-  // Leve desaceleração natural ao cortar bruscamente de direção enquanto corre
-  const prevSpeed = Math.hypot(player.vx, player.vy);
-  if (isMoving && prevSpeed > 2.2) {
-    const curDirX = player.vx / prevSpeed;
-    const curDirY = player.vy / prevSpeed;
-    const turnDot = curDirX * moveDir.x + curDirY * moveDir.y;
-    if (turnDot < 0.35) {
-      const turnPenalty = 0.78 + Math.max(-1, turnDot) * 0.14;
-      maxSpeed *= Math.max(0.68, Math.min(1, turnPenalty));
+    // Leve desaceleração natural ao cortar bruscamente de direção enquanto corre
+    const prevSpeed = Math.hypot(player.vx, player.vy);
+    if (isMoving && prevSpeed > 2.2) {
+      const curDirX = player.vx / prevSpeed;
+      const curDirY = player.vy / prevSpeed;
+      const turnDot = curDirX * moveDir.x + curDirY * moveDir.y;
+      if (turnDot < 0.35) {
+        const turnPenalty = 0.78 + Math.max(-1, turnDot) * 0.14;
+        maxSpeed *= Math.max(0.68, Math.min(1, turnPenalty));
+      }
     }
+
+    const targetVx = moveDir.x * maxSpeed;
+    const targetVy = moveDir.y * maxSpeed;
+
+    const accel = isMoving ? PLAYER_CONSTANTS.ACCELERATION : PLAYER_CONSTANTS.DECELERATION;
+    const lerpAlpha = Math.min(1, accel * dt);
+    player.vx += (targetVx - player.vx) * lerpAlpha;
+    player.vy += (targetVy - player.vy) * lerpAlpha;
   }
-
-  const targetVx = moveDir.x * maxSpeed;
-  const targetVy = moveDir.y * maxSpeed;
-
-  const accel = isMoving ? PLAYER_CONSTANTS.ACCELERATION : PLAYER_CONSTANTS.DECELERATION;
-  const lerpAlpha = Math.min(1, accel * dt);
-  player.vx += (targetVx - player.vx) * lerpAlpha;
-  player.vy += (targetVy - player.vy) * lerpAlpha;
 
   player.x += player.vx * dt;
   player.y += player.vy * dt;
@@ -240,45 +557,47 @@ export function stepPlayer(
 
   // Animação de passada
   const currentSpeed = Math.hypot(player.vx, player.vy);
-  if (currentSpeed > 0.3) {
+  if (currentSpeed > 0.3 && !isLunging) {
     player.stridePhase += currentSpeed * dt * 2.1;
   }
 
   // Orientação com inércia angular realista (sem teleporte instantâneo de 180°)
-  let targetFacing = player.facing;
-  let turnRate = PLAYER_CONSTANTS.TURN_RATE_FREE;
-  if (input.chargingShot) {
-    const aimDx = input.aimWorld.x - player.x;
-    const aimDy = input.aimWorld.y - player.y;
-    if (Math.hypot(aimDx, aimDy) > 0.2) {
-      targetFacing = Math.atan2(aimDy, aimDx);
-      turnRate = PLAYER_CONSTANTS.TURN_RATE_AIM;
-    }
-  } else if (player.hasBall) {
-    if (isMoving) {
-      targetFacing = Math.atan2(moveDir.y, moveDir.x);
-      turnRate = canSprint
-        ? PLAYER_CONSTANTS.TURN_RATE_SPRINT_DRIBBLE
-        : PLAYER_CONSTANTS.TURN_RATE_DRIBBLE;
-    } else {
+  if (!isLunging) {
+    let targetFacing = player.facing;
+    let turnRate = PLAYER_CONSTANTS.TURN_RATE_FREE;
+    if (input.chargingShot || input.chargingPass) {
       const aimDx = input.aimWorld.x - player.x;
       const aimDy = input.aimWorld.y - player.y;
       if (Math.hypot(aimDx, aimDy) > 0.2) {
         targetFacing = Math.atan2(aimDy, aimDx);
-        turnRate = PLAYER_CONSTANTS.TURN_RATE_DRIBBLE;
+        turnRate = PLAYER_CONSTANTS.TURN_RATE_AIM;
       }
+    } else if (player.hasBall) {
+      if (isMoving) {
+        targetFacing = Math.atan2(moveDir.y, moveDir.x);
+        turnRate = canSprint
+          ? PLAYER_CONSTANTS.TURN_RATE_SPRINT_DRIBBLE
+          : PLAYER_CONSTANTS.TURN_RATE_DRIBBLE;
+      } else {
+        const aimDx = input.aimWorld.x - player.x;
+        const aimDy = input.aimWorld.y - player.y;
+        if (Math.hypot(aimDx, aimDy) > 0.2) {
+          targetFacing = Math.atan2(aimDy, aimDx);
+          turnRate = PLAYER_CONSTANTS.TURN_RATE_DRIBBLE;
+        }
+      }
+    } else if (currentSpeed > 0.4) {
+      targetFacing = Math.atan2(player.vy, player.vx);
+      turnRate = PLAYER_CONSTANTS.TURN_RATE_FREE;
     }
-  } else if (currentSpeed > 0.4) {
-    targetFacing = Math.atan2(player.vy, player.vx);
-    turnRate = PLAYER_CONSTANTS.TURN_RATE_FREE;
-  }
 
-  player.facing = rotateAngleToward(player.facing, targetFacing, turnRate * dt);
+    player.facing = rotateAngleToward(player.facing, targetFacing, turnRate * dt);
+  }
 
   // 2. Domínio, Primeiro Toque Real (First Touch) e Condução Dinâmica
   const wasHavingBall = player.hasBall;
   const distToBall = distance(player, ball);
-  if (blockBallControl) {
+  if (blockBallControl || isLunging) {
     player.hasBall = false;
     player.firstTouchTimer = 0;
   } else if (
@@ -338,6 +657,39 @@ export function stepPlayer(
     player.firstTouchTimer = 0;
   }
 
+  // Adiantada / Drible Rápido (Espaço com a bola): projeta a bola no espaço + arranque!
+  if (
+    input.knockOn &&
+    player.hasBall &&
+    !blockBallControl &&
+    player.knockOnCooldown <= 0 &&
+    player.stamina >= PLAYER_CONSTANTS.KNOCK_ON_STAMINA_COST
+  ) {
+    const burstDir = isMoving
+      ? moveDir
+      : { x: Math.cos(player.facing), y: Math.sin(player.facing) };
+    const knockSpeed = Math.max(
+      PLAYER_CONSTANTS.KNOCK_ON_BALL_SPEED,
+      currentSpeed + 3.2,
+    );
+    kickBall(ball, {
+      direction: burstDir,
+      speed: knockSpeed,
+      loft: 0.12,
+      spin: 0,
+      topspin: 0.2,
+    });
+    player.hasBall = false;
+    player.firstTouchTimer = 0;
+    player.kickCooldown = 0.18;
+    player.knockOnCooldown = PLAYER_CONSTANTS.KNOCK_ON_COOLDOWN;
+    player.facing = Math.atan2(burstDir.y, burstDir.x);
+    player.vx = burstDir.x * Math.min(PLAYER_CONSTANTS.SPRINT_SPEED * 1.12, currentSpeed + 2.4);
+    player.vy = burstDir.y * Math.min(PLAYER_CONSTANTS.SPRINT_SPEED * 1.12, currentSpeed + 2.4);
+    player.stamina = Math.max(0, player.stamina - PLAYER_CONSTANTS.KNOCK_ON_STAMINA_COST);
+    knockedOn = true;
+  }
+
   if (player.hasBall) {
     const faceX = Math.cos(player.facing);
     const faceY = Math.sin(player.facing);
@@ -368,8 +720,8 @@ export function stepPlayer(
         }
       }
       ball.rotation += Math.hypot(ball.vx, ball.vy) * 0.55 * dt;
-    } else if (currentSpeed < 0.45 || player.isCharging) {
-      // Parado ou preparando chute/falta/pênalti: controle próximo, firme e preciso
+    } else if (currentSpeed < 0.45 || player.isCharging || player.isChargingPass) {
+      // Parado ou preparando chute/passe/falta/pênalti: controle próximo, firme e preciso
       const pull = Math.min(1, 14 * dt);
       const prevBx = ball.x;
       const prevBy = ball.y;
@@ -437,14 +789,106 @@ export function stepPlayer(
     ball.y = Math.max(ballMinY, Math.min(ballMaxY, ball.y));
   }
 
-  // 3. Carregamento e disparo de chute / passe
-  const canKickNow =
+  // 3. Carregamento (com pré-carregamento!), Input Buffering, Cabeceio e Disparo
+  const distNow = distance(player, ball);
+  const canGroundKickNow =
     !blockBallControl &&
+    !isLunging &&
     player.kickCooldown <= 0 &&
-    (player.hasBall || (distToBall <= 1.55 && ball.z <= 1.45));
+    ball.inGoal === null &&
+    (player.hasBall || (distNow <= 1.55 && ball.z <= 1.45));
 
-  if (input.chargingShot && canKickNow) {
+  const canHeaderNow =
+    !blockBallControl &&
+    !isLunging &&
+    player.kickCooldown <= 0 &&
+    ball.inGoal === null &&
+    distNow <= PLAYER_CONSTANTS.HEADER_RANGE &&
+    ball.z >= PLAYER_CONSTANTS.HEADER_MIN_HEIGHT &&
+    ball.z <= PLAYER_CONSTANTS.HEADER_MAX_HEIGHT;
+
+  const canPreCharge =
+    !blockBallControl &&
+    !isLunging &&
+    player.kickCooldown <= 0 &&
+    ball.inGoal === null &&
+    (player.hasBall || distNow <= PLAYER_CONSTANTS.PRE_CHARGE_BALL_RANGE);
+
+  const executeKickAction = (
+    kind: 'shot' | 'pass' | 'lob_pass',
+    chargeRatio: number,
+    style: ShotStyle,
+    aim: Vec2,
+    curve: number,
+  ): void => {
+    // Disputa aérea (bola alta entre 1.15m e 2.55m) -> Cabeceio!
+    if (canHeaderNow && !player.hasBall && ball.z >= PLAYER_CONSTANTS.HEADER_MIN_HEIGHT) {
+      const params = buildHeaderParams(player, aim, chargeRatio);
+      kickBall(ball, params);
+      player.hasBall = false;
+      player.firstTouchTimer = 0;
+      player.kickCooldown = 0.28;
+      player.kickAnimTimer = 0.24;
+      player.headerJumpTimer = 0.34;
+      player.facing = Math.atan2(params.direction.y, params.direction.x);
+      kicked = true;
+      kickKind = 'header';
+      kickPower = Math.max(0.35, chargeRatio);
+      return;
+    }
+
+    if (kind === 'shot') {
+      const params = buildShotParams(player, aim, chargeRatio, curve, style);
+      kickBall(ball, params);
+      player.hasBall = false;
+      player.firstTouchTimer = 0;
+      player.kickCooldown = 0.24;
+      player.kickAnimTimer = 0.28;
+      player.facing = Math.atan2(params.direction.y, params.direction.x);
+      kicked = true;
+      kickKind = 'shot';
+      kickPower = Math.max(0.15, chargeRatio);
+    } else if (kind === 'lob_pass') {
+      const params = buildLobPassParams(
+        player,
+        aim,
+        curve,
+        input.passAssistTarget ?? null,
+      );
+      kickBall(ball, params);
+      player.hasBall = false;
+      player.firstTouchTimer = 0;
+      player.kickCooldown = 0.24;
+      player.kickAnimTimer = 0.26;
+      player.facing = Math.atan2(params.direction.y, params.direction.x);
+      kicked = true;
+      kickKind = 'lob_pass';
+      kickPower = 0.62;
+    } else {
+      const params = buildPassParams(
+        player,
+        aim,
+        curve,
+        chargeRatio,
+        input.passAssistTarget ?? null,
+      );
+      kickBall(ball, params);
+      player.hasBall = false;
+      player.firstTouchTimer = 0;
+      player.kickCooldown = 0.22;
+      player.kickAnimTimer = 0.22;
+      player.facing = Math.atan2(params.direction.y, params.direction.x);
+      kicked = true;
+      kickKind = 'pass';
+      kickPower = Math.max(0.25, Math.min(0.95, 0.3 + chargeRatio * 0.65));
+    }
+  };
+
+  // Carregamento do CHUTE (permite pré-carregar antes de a bola chegar para chute de primeira / cabeceio!)
+  if (input.chargingShot && canPreCharge) {
     player.isCharging = true;
+    player.isChargingPass = false;
+    player.passChargeTime = 0;
     player.chargeTime = Math.min(
       PLAYER_CONSTANTS.MAX_CHARGE_TIME,
       player.chargeTime + dt,
@@ -452,22 +896,20 @@ export function stepPlayer(
   }
 
   if (input.releaseShot && player.isCharging) {
-    if (canKickNow) {
-      const chargeRatio = player.chargeTime / PLAYER_CONSTANTS.MAX_CHARGE_TIME;
-      const params = buildShotParams(
-        player,
-        input.aimWorld,
+    const chargeRatio = player.chargeTime / PLAYER_CONSTANTS.MAX_CHARGE_TIME;
+    if (canGroundKickNow || canHeaderNow) {
+      executeKickAction('shot', chargeRatio, shotStyle, input.aimWorld, input.curveSetting);
+      player.bufferedAction = null;
+    } else if (canPreCharge) {
+      // Guarda no buffer de 0.35s para executar automaticamente assim que a bola chegar!
+      player.bufferedAction = {
+        kind: 'shot',
         chargeRatio,
-        input.curveSetting,
-      );
-      kickBall(ball, params);
-      player.hasBall = false;
-      player.firstTouchTimer = 0;
-      player.kickCooldown = 0.24;
-      player.kickAnimTimer = 0.28;
-      kicked = true;
-      kickKind = 'shot';
-      kickPower = Math.max(0.15, chargeRatio);
+        shotStyle,
+        aimWorld: { x: input.aimWorld.x, y: input.aimWorld.y },
+        curveSetting: input.curveSetting,
+        timer: PLAYER_CONSTANTS.INPUT_BUFFER_WINDOW,
+      };
     }
     player.isCharging = false;
     player.chargeTime = 0;
@@ -476,19 +918,85 @@ export function stepPlayer(
     player.chargeTime = 0;
   }
 
-  if (input.quickPass && canKickNow && !kicked) {
-    const params = buildPassParams(player, input.aimWorld, input.curveSetting);
-    kickBall(ball, params);
-    player.hasBall = false;
-    player.firstTouchTimer = 0;
-    player.kickCooldown = 0.22;
-    player.kickAnimTimer = 0.22;
-    player.isCharging = false;
-    player.chargeTime = 0;
-    kicked = true;
-    kickKind = 'pass';
-    kickPower = 0.42;
+  // Carregamento do PASSE (Botão Direito segurado com a bola ou perto dela)
+  if (input.chargingPass && !player.isCharging && canPreCharge) {
+    player.isChargingPass = true;
+    player.passChargeTime = Math.min(
+      PLAYER_CONSTANTS.MAX_PASS_CHARGE_TIME,
+      player.passChargeTime + dt,
+    );
   }
 
-  return { kicked, kickKind, kickPower, firstTouch };
+  if (input.releasePass && player.isChargingPass && !kicked) {
+    const passRatio = player.passChargeTime / PLAYER_CONSTANTS.MAX_PASS_CHARGE_TIME;
+    if (canGroundKickNow || canHeaderNow) {
+      executeKickAction('pass', passRatio, shotStyle, input.aimWorld, input.curveSetting);
+      player.bufferedAction = null;
+    } else if (canPreCharge) {
+      player.bufferedAction = {
+        kind: 'pass',
+        chargeRatio: passRatio,
+        shotStyle,
+        aimWorld: { x: input.aimWorld.x, y: input.aimWorld.y },
+        curveSetting: input.curveSetting,
+        timer: PLAYER_CONSTANTS.INPUT_BUFFER_WINDOW,
+      };
+    }
+    player.isChargingPass = false;
+    player.passChargeTime = 0;
+  } else if (!input.chargingPass && player.isChargingPass) {
+    player.isChargingPass = false;
+    player.passChargeTime = 0;
+  }
+
+  // Enfiada / Lançamento por cima (tecla X)
+  if (input.lobPass && !kicked) {
+    if (canGroundKickNow || canHeaderNow) {
+      executeKickAction('lob_pass', 0.65, shotStyle, input.aimWorld, input.curveSetting);
+      player.isCharging = false;
+      player.chargeTime = 0;
+      player.isChargingPass = false;
+      player.passChargeTime = 0;
+      player.bufferedAction = null;
+    } else if (canPreCharge) {
+      player.bufferedAction = {
+        kind: 'lob_pass',
+        chargeRatio: 0.65,
+        shotStyle,
+        aimWorld: { x: input.aimWorld.x, y: input.aimWorld.y },
+        curveSetting: input.curveSetting,
+        timer: PLAYER_CONSTANTS.INPUT_BUFFER_WINDOW,
+      };
+    }
+  }
+
+  // Retrocompatibilidade: passe rápido instantâneo (input.quickPass)
+  if (input.quickPass && !kicked) {
+    if (canGroundKickNow || canHeaderNow) {
+      executeKickAction('pass', 0.35, shotStyle, input.aimWorld, input.curveSetting);
+      player.isCharging = false;
+      player.chargeTime = 0;
+      player.isChargingPass = false;
+      player.passChargeTime = 0;
+      player.bufferedAction = null;
+    } else if (canPreCharge) {
+      player.bufferedAction = {
+        kind: 'pass',
+        chargeRatio: 0.35,
+        shotStyle,
+        aimWorld: { x: input.aimWorld.x, y: input.aimWorld.y },
+        curveSetting: input.curveSetting,
+        timer: PLAYER_CONSTANTS.INPUT_BUFFER_WINDOW,
+      };
+    }
+  }
+
+  // Execução de ação em buffer (chute de primeira / passe de primeira / cabeceio!)
+  if (!kicked && player.bufferedAction && (canGroundKickNow || canHeaderNow)) {
+    const act = player.bufferedAction;
+    executeKickAction(act.kind, act.chargeRatio, act.shotStyle, input.aimWorld, act.curveSetting);
+    player.bufferedAction = null;
+  }
+
+  return { kicked, kickKind, kickPower, firstTouch, knockedOn, tackleStarted };
 }

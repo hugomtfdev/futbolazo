@@ -35,6 +35,7 @@ const INITIAL_HUD: MatchHudSnapshot = {
   stats: createPlayerMatchStats(),
   stamina: 100,
   curveSetting: 0,
+  shotStyle: 'normal',
   ballSpeedKmh: 0,
   muted: false,
   fps: 60,
@@ -576,10 +577,47 @@ export function QuickMatchScreen({ onExit }: QuickMatchScreenProps) {
             <span
               className="absolute h-2.5 w-2.5 rounded-full border border-white bg-[#dc2626] shadow transition-transform duration-75"
               style={{
-                transform: `translate(${-hud.curveSetting * 10}px, 0px)`,
+                transform: `translate(${-hud.curveSetting * 10}px, ${
+                  hud.shotStyle === 'chip' ? 7 : hud.shotStyle === 'low' ? -6 : 0
+                }px)`,
               }}
             />
           </button>
+
+          {/* Seletor rápido de tipo de chute (F ou clique) */}
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[10px] font-extrabold text-[#475569]">
+              CHUTE (F)
+            </span>
+            <div className="flex overflow-hidden rounded border border-[#475569] bg-[#334155] p-0.5 text-[10px] font-black">
+              {(
+                [
+                  { id: 'low', label: 'Rast.' },
+                  { id: 'normal', label: 'Norm.' },
+                  { id: 'chip', label: 'Cavad.' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => engineRef.current?.setShotStyle(opt.id)}
+                  className={`cursor-pointer rounded-sm px-1.5 py-0.5 transition ${
+                    hud.shotStyle === opt.id
+                      ? opt.id === 'chip'
+                        ? 'bg-[#7c3aed] text-white'
+                        : opt.id === 'low'
+                          ? 'bg-[#0284c7] text-white'
+                          : 'bg-[#16a34a] text-white'
+                      : 'text-slate-200 hover:bg-white/10'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="h-7 w-px bg-[#94a3b8]" />
 
           <div className="w-28">
             <div className="flex items-center justify-between text-[11px] font-extrabold">
@@ -647,11 +685,13 @@ export function QuickMatchScreen({ onExit }: QuickMatchScreenProps) {
         </div>
 
         <div className="hidden rounded border border-black/40 bg-[#141a21]/82 px-3 py-1.5 text-xs font-semibold text-slate-200 shadow-lg md:block">
-          <span className="font-extrabold text-white">WASD</span> Mover ·{' '}
-          <span className="font-extrabold text-white">Shift</span> Sprint ·{' '}
-          <span className="font-extrabold text-[#4ade80]">Espaço / Esq.</span> Pedir Passe ou Chute ·{' '}
-          <span className="font-extrabold text-[#38bdf8]">Botão Dir.</span> Passe / Bote ·{' '}
-          <span className="font-extrabold text-[#facc15]">Q / E / Scroll</span> Curva
+          <span className="font-extrabold text-white">WASD+Shift</span> Correr ·{' '}
+          <span className="font-extrabold text-[#4ade80]">Esq.</span> Chute/Cabeceio ·{' '}
+          <span className="font-extrabold text-[#38bdf8]">Dir.</span> Passe (segurar) / Bote ·{' '}
+          <span className="font-extrabold text-[#c084fc]">X</span> Enfiada Alta ·{' '}
+          <span className="font-extrabold text-white">Espaço</span> Drible / Pedir ·{' '}
+          <span className="font-extrabold text-[#facc15]">F</span> Rasteiro/Cavadinha ·{' '}
+          <span className="font-extrabold text-[#facc15]">Q/E/Scroll</span> Curva
         </div>
       </div>
     </div>

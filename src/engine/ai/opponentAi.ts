@@ -220,22 +220,53 @@ export function stepOpponentAi(
 
   // === CASO 1: ADVERSÁRIO TEM A POSSE (ataque rumo ao Gol Sul + defesa da casa tentando recuperar) ===
   if (awayCarrier) {
-    // 1A. Usuário tentando dar o bote / recuperar a bola!
+    // 1A. Usuário tentando dar o bote físico (lunge) / recuperar a bola!
     const distUser = distance(player, awayCarrier);
-    const userTackleRange = userTackleAttempt
+    const distUserToBall = distance(player, ball);
+    const userLunging = userTackleAttempt || player.tackleTimer > 0;
+    const userTackleRange = userLunging
       ? OPPONENT_AI_CONSTANTS.USER_TACKLE_RANGE_ACTIVE
       : OPPONENT_AI_CONSTANTS.USER_TACKLE_RANGE_PASSIVE;
+    const awayShielding = isBodyShieldingBall(awayCarrier, ball, player);
+
+    const userCanDispossess =
+      (!awayShielding && distUser <= userTackleRange) ||
+      distUserToBall <= (userLunging ? 1.25 : 0.82);
 
     if (
       player.kickCooldown <= 0 &&
       awayCarrier.tackleImmunityTimer <= 0 &&
-      distUser <= userTackleRange
+      userCanDispossess
     ) {
       awayCarrier.hasBall = false;
       awayCarrier.holdBallTimer = 0;
-      awayCarrier.kickCooldown = 0.75;
-      player.hasBall = true;
-      player.kickAnimTimer = userTackleAttempt ? 0.2 : 0;
+      awayCarrier.kickCooldown = 0.85;
+
+      // Empurrão físico de dividida no adversário desarmado
+      const pushDir = normalize({
+        x: awayCarrier.x - player.x,
+        y: awayCarrier.y - player.y,
+      });
+      awayCarrier.vx += pushDir.x * 2.8;
+      awayCarrier.vy += pushDir.y * 2.8;
+
+      if (userLunging && distUserToBall > 1.12) {
+        // Bote no limite do alcance: bola espirra viva na direção do bote (dividida real!)
+        const pokeDir =
+          player.tackleTimer > 0
+            ? { x: player.tackleDirX, y: player.tackleDirY }
+            : normalize({ x: ball.x - player.x, y: ball.y - player.y });
+        ball.vx = pokeDir.x * 8.2;
+        ball.vy = pokeDir.y * 8.2;
+        ball.vz = 1.1;
+        player.hasBall = false;
+      } else {
+        // Desarme limpo: usuário ganha a posse imediatamente com controle
+        player.hasBall = true;
+        player.firstTouchTimer = 0.12;
+        player.tackleTimer = 0;
+      }
+      player.kickAnimTimer = userLunging ? 0.22 : 0;
       tackledBy = 'user';
       return {
         activeActorIds,

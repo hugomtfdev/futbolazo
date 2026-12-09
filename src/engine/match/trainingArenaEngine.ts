@@ -13,6 +13,7 @@ import {
   PLAYER_CONSTANTS,
   stepPlayer,
   type PlayerState,
+  type ShotStyle,
 } from '@/engine/match/player';
 import {
   createGoalkeeper,
@@ -41,6 +42,7 @@ export interface ArenaHudSnapshot {
   stamina: number;
   chargeRatio: number;
   curveSetting: number; // -1..1
+  shotStyle: ShotStyle;
   ballSpeedKmh: number;
   drill: TrainingDrill;
   muted: boolean;
@@ -95,9 +97,14 @@ export class TrainingArenaEngine {
   private mouseScreen: Vec2 = { x: 0, y: 0 };
   private aimWorld: Vec2 = { x: PITCH.centerX, y: 0 };
   private leftMouseDown = false;
+  private rightMouseDown = false;
   private pendingReleaseShot = false;
+  private pendingReleasePass = false;
   private pendingQuickPass = false;
+  private pendingLobPass = false;
+  private pendingKnockOn = false;
   private curveSetting = 0;
+  private shotStyle: ShotStyle = 'normal';
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -171,6 +178,25 @@ export class TrainingArenaEngine {
   public resetCurve(): void {
     this.curveSetting = 0;
     this.emitHud();
+  }
+
+  public setShotStyle(style: ShotStyle): void {
+    this.shotStyle = style;
+    this.emitHud();
+  }
+
+  public cycleShotStyle(): void {
+    const order: ShotStyle[] = ['normal', 'low', 'chip'];
+    const idx = order.indexOf(this.shotStyle);
+    this.shotStyle = order[(idx + 1) % order.length];
+    this.emitHud();
+  }
+
+  private getEffectiveShotStyle(): ShotStyle {
+    if (this.keys.has('ControlLeft') || this.keys.has('ControlRight')) {
+      return 'low';
+    }
+    return this.shotStyle;
   }
 
   private setupDrill(drill: TrainingDrill): void {
@@ -258,23 +284,36 @@ export class TrainingArenaEngine {
         chargingShot: this.leftMouseDown,
         releaseShot: this.pendingReleaseShot,
         quickPass: this.pendingQuickPass,
+        chargingPass: this.rightMouseDown,
+        releasePass: this.pendingReleasePass,
+        lobPass: this.pendingLobPass,
+        knockOn: this.pendingKnockOn,
+        shotStyle: this.getEffectiveShotStyle(),
         curveSetting: this.curveSetting,
       },
       dt,
     );
 
     this.pendingReleaseShot = false;
+    this.pendingReleasePass = false;
     this.pendingQuickPass = false;
+    this.pendingLobPass = false;
+    this.pendingKnockOn = false;
 
     if (playerResult.firstTouch) {
       this.sound.playBounce(0.28);
       this.spawnGrassBurst(this.ball.x, this.ball.y, 4);
     }
 
+    if (playerResult.knockedOn) {
+      this.sound.playKick(0.32);
+      this.spawnGrassBurst(this.ball.x, this.ball.y, 7);
+    }
+
     if (playerResult.kicked) {
       this.sound.playKick(playerResult.kickPower);
       this.spawnGrassBurst(this.ball.x, this.ball.y, 6);
-      if (playerResult.kickKind === 'shot') {
+      if (playerResult.kickKind === 'shot' || playerResult.kickKind === 'header') {
         this.shots += 1;
         this.shotInFlight = true;
       }
@@ -474,6 +513,7 @@ export class TrainingArenaEngine {
       camera: this.camera,
       aimWorld: this.aimWorld,
       curveSetting: this.curveSetting,
+      shotStyle: this.getEffectiveShotStyle(),
       netRippleTop: this.netRippleTop,
       netRippleBottom: this.netRippleBottom,
       netImpactTopX: this.netImpactTopX,
@@ -498,6 +538,7 @@ export class TrainingArenaEngine {
         ? this.player.chargeTime / PLAYER_CONSTANTS.MAX_CHARGE_TIME
         : 0,
       curveSetting: this.curveSetting,
+      shotStyle: this.getEffectiveShotStyle(),
       ballSpeedKmh: Math.round(speedMs * 3.6),
       drill: this.drill,
       muted: this.sound.isMuted(),
@@ -616,6 +657,13 @@ export class TrainingArenaEngine {
       this.setDrill('penalty');
     } else if (e.code === 'KeyC') {
       this.resetCurve();
+    } else if (e.code === 'KeyF' && !e.repeat) {
+      this.cycleShotStyle();
+    } else if (e.code === 'KeyX' && !e.repeat) {
+      this.pendingLobPass = true;
+    } else if (e.code === 'Space' && this.player.hasBall) {
+      e.preventDefault();
+      this.pendingKnockOn = true;
     }
   };
 
@@ -635,7 +683,7 @@ export class TrainingArenaEngine {
     if (e.button === 0) {
       this.leftMouseDown = true;
     } else if (e.button === 2) {
-      this.pendingQuickPass = true;
+      this.rightMouseDown = true;
     }
   };
 
@@ -643,6 +691,9 @@ export class TrainingArenaEngine {
     if (e.button === 0 && this.leftMouseDown) {
       this.leftMouseDown = false;
       this.pendingReleaseShot = true;
+    } else if (e.button === 2 && this.rightMouseDown) {
+      this.rightMouseDown = false;
+      this.pendingReleasePass = true;
     }
   };
 

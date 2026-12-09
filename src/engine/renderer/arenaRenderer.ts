@@ -4,6 +4,7 @@ import {
   buildShotParams,
   PLAYER_CONSTANTS,
   type PlayerState,
+  type ShotStyle,
 } from '@/engine/match/player';
 import {
   resolveGoalkeeperAnim,
@@ -96,6 +97,8 @@ export interface ArenaRenderState {
   camera: CameraState;
   aimWorld: Vec2;
   curveSetting: number;
+  shotStyle?: ShotStyle;
+  passAssistTarget?: Vec2 | null;
   netRippleTop: number;
   netRippleBottom: number;
   netImpactTopX?: number;
@@ -164,6 +167,9 @@ export function renderArena(
 
   // 5. Indicador diegético da bola no chão (halo/estrela sutil estilo NSS 5!)
   drawBallGroundHalo(ctx, state.ball);
+  if (state.passAssistTarget && (state.player.hasBall || state.player.isChargingPass)) {
+    drawPassAssistRing(ctx, state.passAssistTarget, state.player.isChargingPass, state.time);
+  }
   if (state.activeSetPiece) {
     drawSetPieceSpotMarker(ctx, state.activeSetPiece, state.time);
   }
@@ -333,13 +339,32 @@ function drawAimPreview(ctx: CanvasRenderingContext2D, state: ArenaRenderState):
   if (state.activeSetPiece) return;
   const { player, ball, aimWorld, curveSetting } = state;
   const distToBall = Math.hypot(player.x - ball.x, player.y - ball.y);
-  if (!player.hasBall && distToBall > 1.85) return;
+  if (!player.hasBall && distToBall > 2.4 && !player.isCharging && !player.isChargingPass) {
+    return;
+  }
+
+  const shotStyle: ShotStyle = state.shotStyle ?? 'normal';
+
+  if (player.isChargingPass) {
+    const target = state.passAssistTarget ?? aimWorld;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+    ctx.lineWidth = 0.12;
+    ctx.setLineDash([0.55, 0.45]);
+    ctx.beginPath();
+    ctx.moveTo(ball.x, ball.y);
+    ctx.lineTo(target.x, target.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+    return;
+  }
 
   const chargeRatio = player.isCharging
     ? Math.max(0.15, player.chargeTime / PLAYER_CONSTANTS.MAX_CHARGE_TIME)
     : 0.45;
 
-  const previewParams = buildShotParams(player, aimWorld, chargeRatio, curveSetting);
+  const previewParams = buildShotParams(player, aimWorld, chargeRatio, curveSetting, shotStyle);
   const path = predictBallPath(
     ball.x,
     ball.y,
@@ -352,8 +377,14 @@ function drawAimPreview(ctx: CanvasRenderingContext2D, state: ArenaRenderState):
   path.forEach((pt, idx) => {
     const alpha = (1 - idx / path.length) * (player.isCharging ? 0.78 : 0.35);
     const radius = Math.max(0.08, 0.16 - idx * 0.004);
+    const colorRgb =
+      shotStyle === 'chip'
+        ? '167, 139, 250'
+        : shotStyle === 'low'
+          ? '56, 189, 248'
+          : '255, 224, 51';
     ctx.fillStyle = player.isCharging
-      ? `rgba(255, 224, 51, ${alpha})`
+      ? `rgba(${colorRgb}, ${alpha})`
       : `rgba(255, 255, 255, ${alpha})`;
     ctx.beginPath();
     ctx.arc(pt.x, pt.y - pt.z * PROJECTION_25D.Z_LIFT, radius, 0, Math.PI * 2);
@@ -362,12 +393,36 @@ function drawAimPreview(ctx: CanvasRenderingContext2D, state: ArenaRenderState):
 
   // Retícula sutil na posição do cursor
   ctx.strokeStyle = player.isCharging
-    ? 'rgba(255, 224, 51, 0.85)'
+    ? shotStyle === 'chip'
+      ? 'rgba(167, 139, 250, 0.88)'
+      : shotStyle === 'low'
+        ? 'rgba(56, 189, 248, 0.88)'
+        : 'rgba(255, 224, 51, 0.85)'
     : 'rgba(255, 255, 255, 0.45)';
   ctx.lineWidth = 0.09;
   ctx.beginPath();
   ctx.arc(aimWorld.x, aimWorld.y, 0.52, 0, Math.PI * 2);
   ctx.stroke();
+  ctx.restore();
+}
+
+function drawPassAssistRing(
+  ctx: CanvasRenderingContext2D,
+  target: Vec2,
+  chargingPass: boolean,
+  time: number,
+): void {
+  const pulse = 0.85 + Math.sin(time * 9) * 0.1;
+  ctx.save();
+  ctx.strokeStyle = chargingPass
+    ? 'rgba(56, 189, 248, 0.92)'
+    : 'rgba(56, 189, 248, 0.48)';
+  ctx.lineWidth = chargingPass ? 0.14 : 0.1;
+  ctx.setLineDash([0.35, 0.25]);
+  ctx.beginPath();
+  ctx.arc(target.x, target.y + 0.08, 0.95 * pulse, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
   ctx.restore();
 }
 
@@ -419,13 +474,20 @@ function drawPlayerOverheadBars(
     staminaRatio > 0.5 ? '#25e61e' : staminaRatio > 0.25 ? '#facc15' : '#ef4444';
   ctx.fillRect(bx, by, barW * staminaRatio, barH);
 
-  // Barra de força logo abaixo quando segurando o chute
+  // Barra de força logo abaixo quando segurando o chute ou o passe
   if (player.isCharging) {
     const ratio = Math.min(1, player.chargeTime / PLAYER_CONSTANTS.MAX_CHARGE_TIME);
     const pby = by + barH + 0.18;
     ctx.fillStyle = '#090d0a';
     ctx.fillRect(bx - 0.08, pby - 0.08, barW + 0.16, barH + 0.16);
     ctx.fillStyle = ratio < 0.55 ? '#fde047' : ratio < 0.85 ? '#fb923c' : '#ef4444';
+    ctx.fillRect(bx, pby, barW * ratio, barH);
+  } else if (player.isChargingPass) {
+    const ratio = Math.min(1, player.passChargeTime / PLAYER_CONSTANTS.MAX_PASS_CHARGE_TIME);
+    const pby = by + barH + 0.18;
+    ctx.fillStyle = '#090d0a';
+    ctx.fillRect(bx - 0.08, pby - 0.08, barW + 0.16, barH + 0.16);
+    ctx.fillStyle = '#38bdf8';
     ctx.fillRect(bx, pby, barW * ratio, barH);
   }
 }
@@ -640,6 +702,26 @@ function drawPlayer(
   player: PlayerState,
   kit: KitPalette = KIT_PLAYER_TRAINING,
 ): void {
+  // Efeito sutil no chão durante bote físico (lunge)
+  if (player.tackleTimer > 0) {
+    const alpha = Math.min(1, player.tackleTimer / PLAYER_CONSTANTS.TACKLE_DURATION);
+    ctx.save();
+    ctx.strokeStyle = `rgba(56, 189, 248, ${alpha * 0.85})`;
+    ctx.lineWidth = 0.14;
+    ctx.beginPath();
+    ctx.arc(player.x, player.y + 0.08, 0.92, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Elevação visual suave em salto de cabeceio
+  let jumpLiftY = 0;
+  if (player.headerJumpTimer > 0) {
+    const progress = 1 - Math.max(0, Math.min(1, player.headerJumpTimer / 0.34));
+    const jumpZ = Math.sin(progress * Math.PI) * 0.95;
+    jumpLiftY = jumpZ * PROJECTION_25D.Z_LIFT;
+  }
+
   drawCastShadow(ctx, player.x, player.y, 0.48, 0.28, 1.72);
 
   const speed = Math.hypot(player.vx, player.vy);
@@ -650,7 +732,7 @@ function drawPlayer(
     player.kickAnimTimer,
   );
 
-  drawAthleteSprite(ctx, kit, dir8, action, frame, player.x, player.y, 1.0);
+  drawAthleteSprite(ctx, kit, dir8, action, frame, player.x, player.y - jumpLiftY, 1.0);
 }
 
 function drawBallGroundHalo(ctx: CanvasRenderingContext2D, ball: BallState): void {
