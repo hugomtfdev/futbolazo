@@ -271,7 +271,8 @@ export function predictBallAtLine(
   curveReadFactor = DEFAULT_GK_SKILL.curveReadFactor,
 ): GoalLinePrediction | null {
   if (ball.inGoal !== null) return null;
-  const headingToGoal = isTop ? ball.vy < -3.2 : ball.vy > 3.2;
+  // Aceita inclusive chutes diagonais/laterais rente à linha de fundo (vy menor, vx alto)
+  const headingToGoal = isTop ? ball.vy < -0.55 : ball.vy > 0.55;
   if (!headingToGoal) return null;
 
   const goal = isTop ? PITCH.topGoal : PITCH.bottomGoal;
@@ -361,7 +362,7 @@ export function predictBallAtLine(
     }
 
     // Se a bola parou ou inverteu direção, encerra previsão
-    if (isTop ? vy >= -0.3 : vy <= 0.3) break;
+    if (isTop ? vy >= -0.12 : vy <= 0.12) break;
   }
 
   return null;
@@ -688,20 +689,24 @@ export function findClaimableCrossPoint(
 }
 
 /**
- * M5: Posicionamento geométrico no arco da bissetriz do gol
- * (fecha corretamente o 1º pau em jogadas pela lateral sem abrir o canto oposto).
+ * M5: Posicionamento geométrico no arco da bissetriz do gol.
+ * Fecha prioritariamente o 1º pau em jogadas pela lateral da área / linha de fundo
+ * sem nunca ficar atrás da bola nem cair no centro do gol em ângulos fechados.
  */
 export function computeBisectorPosition(
   ballPos: Vec2,
   isTop: boolean,
 ): Vec2 {
   const goal = isTop ? PITCH.topGoal : PITCH.bottomGoal;
-  const outDirY = isTop ? 1 : -1;
-  const distFromGoal = isTop
-    ? Math.max(0.5, ballPos.y - goal.lineY)
-    : Math.max(0.5, goal.lineY - ballPos.y);
+  const distFromGoalY = isTop
+    ? Math.max(0.2, ballPos.y - goal.lineY)
+    : Math.max(0.2, goal.lineY - ballPos.y);
+  const distToGoalCenter = Math.hypot(
+    ballPos.x - PITCH.centerX,
+    ballPos.y - goal.lineY,
+  );
 
-  // Vetores da bola até cada trave -> bissetriz do ângulo de chute
+  // Vetores da bola até cada trave -> bissetriz apontando da bola PARA o gol
   const leftVec = normalize({ x: goal.leftX - ballPos.x, y: goal.lineY - ballPos.y });
   const rightVec = normalize({ x: goal.rightX - ballPos.x, y: goal.lineY - ballPos.y });
   const bisector = normalize({
@@ -709,27 +714,63 @@ export function computeBisectorPosition(
     y: leftVec.y + rightVec.y,
   });
 
-  // Profundidade no arco cresce quando a bola se aproxima da área
-  const advance = distFromGoal < 18 ? (18 - distFromGoal) * 0.13 : 0;
-  const targetDepth = clamp(GK_CONSTANTS.BASE_Y + advance, GK_CONSTANTS.MIN_Y, GK_CONSTANTS.MAX_Y);
-
-  // Interseção da reta bissetriz (partindo da bola) ou fallback central se bola atrás da linha
-  let targetX = PITCH.centerX;
-  const targetY = goal.lineY + outDirY * targetDepth;
-  if (Math.abs(bisector.y) > 0.15) {
-    const t = (targetY - ballPos.y) / bisector.y;
-    if (t > 0 && t < 60) {
-      targetX = ballPos.x + bisector.x * t;
+  // Ponto onde a bissetriz cruza a linha do gol (âncora base)
+  let anchorX = PITCH.centerX;
+  if (Math.abs(bisector.y) > 0.08) {
+    const tLine = (goal.lineY - ballPos.y) / bisector.y;
+    if (tLine > 0 && tLine < 80) {
+      anchorX = ballPos.x + bisector.x * tLine;
     }
-  } else {
-    const ratio = clamp((ballPos.x - PITCH.centerX) / (PITCH.width * 0.5), -1, 1);
-    targetX = PITCH.centerX + ratio * (PITCH.goalWidth * 0.42);
   }
 
-  return {
-    x: clamp(targetX, goal.leftX + 0.72, goal.rightX - 0.72),
-    y: targetY,
-  };
+  // Em ângulos fechados (lateral da área perto da linha de fundo), fecha firmemente o 1º pau!
+  const lateralOffset = ballPos.x - PITCH.centerX;
+  const angleSeverity = clamp(
+    (Math.abs(lateralOffset) - 3.6) / Math.max(4.5, distFromGoalY + 3.5),
+    0,
+    1,
+  );
+  const nearPostAnchorX =
+    lateralOffset < 0 ? goal.leftX + 0.52 : goal.rightX - 0.52;
+  anchorX =
+    anchorX * (1 - angleSeverity * 0.65) + nearPostAnchorX * (angleSeverity * 0.65);
+  anchorX = clamp(anchorX, goal.leftX + 0.42, goal.rightX - 0.42);
+
+  // Avança ao longo do vetor (âncora -> bola) formando um arco real em frente à meta
+  const outVec = normalize({
+    x: ballPos.x - anchorX,
+    y: ballPos.y - goal.lineY,
+  });
+
+  const advance = distToGoalCenter < 20 ? (20 - distToGoalCenter) * 0.15 : 0;
+  const arcDist = clamp(
+    GK_CONSTANTS.BASE_Y + advance * (1 - angleSeverity * 0.45),
+    GK_CONSTANTS.MIN_Y,
+    GK_CONSTANTS.MAX_Y,
+  );
+
+  const targetX = clamp(
+    anchorX + outVec.x * arcDist,
+    goal.leftX - 0.35,
+    goal.rightX + 0.35,
+  );
+  const rawY = goal.lineY + outVec.y * arcDist;
+  const targetY = isTop
+    ? clamp(
+        rawY,
+        GK_CONSTANTS.MIN_Y,
+        Math.min(GK_CONSTANTS.MAX_Y, Math.max(GK_CONSTANTS.MIN_Y, ballPos.y - 0.4)),
+      )
+    : clamp(
+        rawY,
+        Math.max(
+          PITCH.height - GK_CONSTANTS.MAX_Y,
+          Math.min(PITCH.height - GK_CONSTANTS.MIN_Y, ballPos.y + 0.4),
+        ),
+        PITCH.height - GK_CONSTANTS.MIN_Y,
+      );
+
+  return { x: targetX, y: targetY };
 }
 
 /**
@@ -827,7 +868,11 @@ export function stepGoalkeeper(
   }
 
   // === MODO 1: PERCEPÇÃO FÍSICA + REAÇÃO HUMANA + SOLVER DE DEFESA 2.5D ===
-  const prediction = predictBallAtLine(ball, gk.y, isTop, skill.curveReadFactor);
+  // Quando a bola vem da lateral bem perto da linha de fundo, prevê na linha entre a bola e o gol
+  const interceptY = isTop
+    ? Math.min(gk.y, Math.max(0.45, ball.y - 0.25))
+    : Math.max(gk.y, Math.min(PITCH.height - 0.45, ball.y + 0.25));
+  const prediction = predictBallAtLine(ball, interceptY, isTop, skill.curveReadFactor);
   const ballHorizSpeed = Math.hypot(ball.vx, ball.vy);
   const threatOnTarget =
     prediction !== null &&

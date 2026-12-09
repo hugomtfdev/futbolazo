@@ -677,6 +677,43 @@ function drawGoalkeeper(
   }
   const { action, frame } = resolveGoalkeeperAnim(gk);
   const gkFacing: 'S' | 'N' = gk.side === 'top' ? 'S' : 'N';
+  const baseFacingRad = gk.side === 'top' ? Math.PI / 2 : -Math.PI / 2;
+  let angleDiff = gk.facing - baseFacingRad;
+  while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+  while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+
+  const gkSpeed = Math.hypot(gk.vx, gk.vy);
+  const isAngledTowardWing = Math.abs(angleDiff) > 0.42; // > ~24° fora do eixo vertical
+  const isSprintingReposition =
+    !gk.diving &&
+    gk.actionAnim === 'none' &&
+    gkSpeed > 3.6 &&
+    (gk.sweeperActive || gk.claimingCross || isAngledTowardWing);
+
+  // Quando o atacante está na lateral da área ou o goleiro corre para fechar o ângulo,
+  // usa o atlas 8-direções para encarar o atacante de frente (fim do "andar de caranguejo"!)
+  if (
+    !gk.diving &&
+    gk.actionAnim === 'none' &&
+    (isAngledTowardWing || isSprintingReposition)
+  ) {
+    drawCastShadow(ctx, gk.x, gk.y, 0.48, 0.28, 1.76);
+    const moveAngle = gkSpeed > 0.45 ? Math.atan2(gk.vy, gk.vx) : gk.facing;
+    if (isSprintingReposition) {
+      const runDir8 = angleToDir8(moveAngle);
+      const runFrame = Math.floor(gk.animPhase * 0.9) % 6;
+      drawAthleteSprite(ctx, kit, runDir8, 'run', runFrame, gk.x, gk.y, 1.04);
+    } else if (gkSpeed > 0.65) {
+      const jockeyDir8 = angleToDir8(gk.facing);
+      const jockeyFrame = Math.floor(gk.animPhase * 0.75) % 4;
+      drawAthleteSprite(ctx, kit, jockeyDir8, 'jockey', jockeyFrame, gk.x, gk.y, 1.04);
+    } else {
+      const readyDir8 = angleToDir8(gk.facing);
+      drawAthleteSprite(ctx, kit, readyDir8, 'gk_ready', 0, gk.x, gk.y, 1.04);
+    }
+    return;
+  }
+
   const mappedAction = mapGoalkeeperActionForFacing(action, gkFacing);
   const dedicatedSlice = getAtlasGoalkeeperSlice(kit, gkFacing, mappedAction, frame);
 

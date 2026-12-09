@@ -347,4 +347,23 @@ describe('goalkeeper AI 2.0 (Sprint 2.6 — G4)', () => {
     expect(gk.claimingCross).toBe(true);
     expect(gk.intentMode).toBe('CLAIM_CROSS');
   });
+
+  it('M5: closes down the near post and faces the attacker on tight-angle wing attacks near the byline', () => {
+    // Cenário da lateral esquerda da área perto da linha de fundo (x=20, y=3.8)
+    const tightWingPos = computeBisectorPosition({ x: 20, y: 3.8 }, true);
+    expect(tightWingPos.x).toBeLessThan(PITCH.topGoal.leftX + 1.2);
+    expect(tightWingPos.y).toBeLessThan(3.8);
+
+    // Chute diagonal quase horizontal da lateral da área deve ser detectado como ameaça no gol
+    const diagShot = createBall(20, 3.8);
+    kickBall(diagShot, {
+      direction: { x: PITCH.centerX - 20, y: 0 - 3.8 },
+      speed: 26,
+      loft: 0.8,
+      spin: 0,
+    });
+    const pred = predictBallAtLine(diagShot, 1.2, true);
+    expect(pred).not.toBeNull();
+    expect(pred!.onTarget).toBe(true);
+  });
 });
