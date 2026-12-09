@@ -9,7 +9,13 @@ import {
   type PassOptionCandidate,
 } from '@/engine/ai/tactics';
 import { kickBall, type BallState } from '@/engine/physics/ball';
+import {
+  applyActorFirstTouch,
+  stepActorLocomotion,
+  stepActorPhysicalDribble,
+} from '@/engine/physics/locomotion';
 import { distance, normalize, type Vec2 } from '@/engine/physics/vector2';
+import { angleToDir8Hysteresis } from '@/engine/renderer/animator';
 
 export interface PassRequestState {
   /** Tempo restante de pedido ativo (segundos) */
@@ -94,33 +100,14 @@ export function computeLeadPassTarget(
 function steerActorToward(
   actor: MatchFieldActor,
   target: Vec2,
-  maxSpeed: number,
+  sprint: boolean,
   dt: number,
+  speedMultiplier?: number,
 ): void {
-  const dx = target.x - actor.x;
-  const dy = target.y - actor.y;
-  const dist = Math.hypot(dx, dy);
-
-  let desiredVx = 0;
-  let desiredVy = 0;
-  if (dist > 0.15) {
-    const spd = Math.min(maxSpeed, dist * 4.2);
-    desiredVx = (dx / dist) * spd;
-    desiredVy = (dy / dist) * spd;
-  }
-
-  const accel = Math.min(1, 12 * dt);
-  actor.vx += (desiredVx - actor.vx) * accel;
-  actor.vy += (desiredVy - actor.vy) * accel;
-
-  actor.x = Math.max(1.5, Math.min(PITCH.width - 1.5, actor.x + actor.vx * dt));
-  actor.y = Math.max(1.5, Math.min(PITCH.height - 1.5, actor.y + actor.vy * dt));
-
-  const speed = Math.hypot(actor.vx, actor.vy);
-  if (speed > 0.45) {
-    actor.stridePhase += speed * dt * 2.1;
-    actor.facing = Math.atan2(actor.vy, actor.vx);
-  }
+  stepActorLocomotion(actor, target, dt, {
+    sprint,
+    speedMultiplier,
+  });
 }
 
 function executePass(
@@ -161,6 +148,7 @@ function executePass(
   carrier.kickCooldown = 0.48;
   carrier.kickAnimTimer = 0.26;
   carrier.facing = Math.atan2(dir.y, dir.x);
+  carrier.facingDir8 = angleToDir8Hysteresis(carrier.facing, carrier.facingDir8);
   return Math.min(1, speed / 26);
 }
 
@@ -304,9 +292,9 @@ export function stepTeammateAi(
           x: Math.max(1.8, Math.min(PITCH.width - 1.8, ball.x + ball.vx * 0.22)),
           y: Math.max(1.8, Math.min(PITCH.height - 1.8, ball.y + ball.vy * 0.22)),
         };
-        steerActorToward(chaser, interceptTarget, chaser.maxSpeed * 1.12, dt);
+        steerActorToward(chaser, interceptTarget, true, dt);
 
-        // Checa domínio
+        // Checa domínio com primeiro toque físico real
         const distAfter = distance(chaser, ball);
         if (
           distAfter <= TEAMMATE_AI_CONSTANTS.CONTROL_DISTANCE &&
@@ -315,6 +303,7 @@ export function stepTeammateAi(
           chaser.hasBall = true;
           chaser.holdBallTimer = 0;
           chaser.tackleImmunityTimer = 0.45;
+          applyActorFirstTouch(chaser, ball);
           carrier = chaser;
         }
       }
@@ -326,31 +315,19 @@ export function stepTeammateAi(
     activeActorIds.add(carrier.id);
     carrier.holdBallTimer += dt;
 
-    // Condução com desvio dinâmico de marcadores adversários
-    const dribbleTarget = computeObstacleAvoidanceDribble(carrier, awayActors);
-    steerActorToward(carrier, dribbleTarget, carrier.maxSpeed * 0.92, dt);
-
-    // Mantém a bola rolando naturalmente à frente dos pés durante a condução
-    const targetBallX = carrier.x + Math.cos(carrier.facing) * TEAMMATE_AI_CONSTANTS.DRIBBLE_OFFSET;
-    const targetBallY = carrier.y + Math.sin(carrier.facing) * TEAMMATE_AI_CONSTANTS.DRIBBLE_OFFSET;
-    const pull = Math.min(1, 14 * dt);
-    ball.x += (targetBallX - ball.x) * pull;
-    ball.y += (targetBallY - ball.y) * pull;
-    ball.vx = carrier.vx;
-    ball.vy = carrier.vy;
-    ball.z = Math.max(0, ball.z - 8 * dt);
-    ball.vz = 0;
-    ball.spin *= 0.72;
-    ball.topspin *= 0.72;
-    ball.rotation += Math.hypot(carrier.vx, carrier.vy) * 0.56 * dt;
-
-    // Pressão adversária próxima
+    // Pressão adversária próxima (avaliada antes para decidir sprint em campo aberto vs condução controlada)
     let nearestOppDist = 99;
     for (const opp of awayActors) {
       const d = distance(carrier, opp);
       if (d < nearestOppDist) nearestOppDist = d;
     }
     const underPressure = nearestOppDist <= TEAMMATE_AI_CONSTANTS.PRESSURED_PASS_DISTANCE;
+
+    // Condução física real com desvio dinâmico de marcadores (fim da bola-ímã!)
+    const dribbleTarget = computeObstacleAvoidanceDribble(carrier, awayActors);
+    const hasOpenSpace = nearestOppDist > 6.5;
+    steerActorToward(carrier, dribbleTarget, hasOpenSpace, dt, 0.92);
+    stepActorPhysicalDribble(carrier, ball, dt);
 
     // Prioridade 1: Usuário pediu passe (Espaço ou Clique Esq. sem a bola)!
     const distToUser = aiOnly ? Infinity : distance(carrier, player);

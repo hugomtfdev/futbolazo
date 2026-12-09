@@ -4,6 +4,23 @@ Registro cronológico das decisões, entregas e aprendizados da nossa dupla indi
 
 ---
 
+## [2026-12-09] — Sprint 2.7 (M2): Locomoção Atlética Unificada, Condução Física IA, Finta, Proteção, Carrinho & Câmera Look-Ahead
+### Entregas Realizadas
+- **Locomoção Atlética & Condução Física nos 22 Atletas (`src/engine/physics/locomotion.ts`, `src/engine/ai/formations.ts`, `src/engine/ai/teammateAi.ts`, `src/engine/ai/opponentAi.ts`):** Eliminada a bola-ímã da IA — todos os 22 atletas agora compartilham condução por toques físicos, primeiro toque amortecido (`applyActorFirstTouch`), inércia angular suave, gestão real de stamina, postura `jockey` e marchas semânticas (`idle`/`jog`/`run`/`sprint`/`jockey`/`slide`). Velocidades da IA rebalanceadas (`6.6–7.3 m/s` base, `7.9–8.7 m/s` sprint) frente ao usuário (`6.7`/`8.9 m/s`) para duelos 1v1 justos.
+- **Histerese Direcional (`src/engine/renderer/animator.ts`, `src/engine/renderer/arenaRenderer.ts`):** Novo `angleToDir8Hysteresis` com margem de `~8°` persistida em `facingDir8` (usuário + 19 IA), eliminando tremulação/flicker de sprites em giros e corridas diagonais.
+- **Drible & Defesa Arcade (`src/engine/match/player.ts`, `src/engine/physics/collisions.ts`, `src/engine/match/matchSimulation.ts`, `src/engine/match/trainingArenaEngine.ts`, `src/ui/screens/QuickMatchScreen.tsx`):**
+  - **Finta / Corte Seco:** `Espaço` ao cortar direção bruscamente em movimento (ou tecla `V`) executa corte lateral explosivo que desestabiliza o marcador em *jockey* (`feintTimer`).
+  - **Proteção Corporal Ativa:** segurar **`C`** com a bola vira as costas para o marcador mais próximo, protege com bônus de massa (`1.48×`) na colisão ombro-a-ombro e bloqueia desarme frontal.
+  - **Bote em Pé vs. Carrinho Deslizante:** sem a bola, `Botão Direito` dá bote em pé rápido; **`Shift + Botão Direito`** dispara carrinho deslizante longo (`1.94m` de alcance, bola espirra longe + breve janela de recuperação + rastro visual).
+- **Câmera *Look-Ahead* Dinâmica (`src/engine/match/matchEngine.ts`):** Antecipação suave pela velocidade do atleta, direção da bola e mira ao carregar chute/passe.
+- **Benchmark Headless (`npm run sim:ai -- --matches=10`, M1 → M2):**
+  - **Arcade Quality Score:** `59.9` → **`75.2 / 100`** (+15.3 pts)
+  - **Gols / jogo:** `0.3` → **`2.3`** (`Save Rate` dos goleiros: `96.8%` → `71.4%`, `crowding`: `0.93` → `0.77`, `deadlock`: `0.85s` → `0.45s`, velocidade média IA: `4.83` → `5.9 m/s`).
+  - *Próximos alvos confirmados pela telemetria:* precisão de passe (`8.4%`) e posse curta (`0.47s`) serão atacados na **M4 (IA 3.0)**, logo após desbloquearmos o pacote completo de animações na **M3**.
+- **Testes:** 6 novos testes unitários em `tests/physics/locomotionAndDribbleM2.test.ts` (`93/93` passando) + `tsc -b && vite build` limpo.
+
+---
+
 ## [2026-12-09] — Sprint 2.7 (M1): Simulador Headless 11v11, Telemetria Futebolística & Raio-X Tático (`F3`)
 ### Decisão Criativa & Arquitetural
 - Reestruturamos a reta final da gameplay na **Sprint 2.7 (M1–M6)** para atacar de frente movimentação arcade, pacote completo de animações 3D→2D (Mixamo/Blender), IA 3.0 espacial/Utility AI, Goleiro 3.0 e treinamento evolutivo/ML de parâmetros antes de abrir a Sprint 3 (Carreira).

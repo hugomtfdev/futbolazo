@@ -1,6 +1,18 @@
 import { PITCH } from '@/engine/match/pitch';
 import { type BallState, kickBall, type KickParams } from '@/engine/physics/ball';
+import {
+  classifyGait,
+  rotateAngleToward,
+  type LocomotionGait,
+} from '@/engine/physics/locomotion';
 import { distance, normalize, type Vec2 } from '@/engine/physics/vector2';
+import {
+  angleToDir8,
+  angleToDir8Hysteresis,
+  type Direction8,
+} from '@/engine/renderer/animator';
+
+export { rotateAngleToward };
 
 export type ShotStyle = 'low' | 'normal' | 'chip';
 
@@ -51,8 +63,16 @@ export interface PlayerInput {
   lobPass?: boolean;
   /** Adiantada / drible rápido (Espaço com a bola) */
   knockOn?: boolean;
+  /** Finta / corte seco rápido (tecla V ou Espaço ao cortar direção em movimento) */
+  skillCut?: boolean;
+  /** Proteção corporal ativa (segurar C com a bola) */
+  shield?: boolean;
+  /** Posição do marcador adversário mais próximo (orienta a proteção de costas) */
+  nearestThreatPos?: Vec2 | null;
   /** Bote defensivo com impulso físico (Botão Direito sem a bola) */
   tackleLunge?: boolean;
+  /** Força carrinho deslizante (Shift + Botão Direito sem a bola) */
+  slideTackle?: boolean;
   /** Companheiro selecionado pela assistência direcional de passe */
   passAssistTarget?: PassAssistTarget | null;
 }
@@ -63,9 +83,13 @@ export interface PlayerState {
   vx: number;
   vy: number;
   facing: number; // radianos
+  facingDir8: Direction8;
+  gait: LocomotionGait;
   radius: number;
   stamina: number; // 0..100
   hasBall: boolean;
+  /** Proteção corporal ativa de costas para o marcador */
+  isShielding: boolean;
   kickCooldown: number;
   kickAnimTimer: number;
   chargeTime: number; // segundos segurando o chute (0..MAX_CHARGE_TIME)
@@ -83,8 +107,13 @@ export interface PlayerState {
   firstTouchTimer: number;
   /** Cooldown da adiantada de drible (knock-on) */
   knockOnCooldown: number;
-  /** Temporizador ativo do bote defensivo físico (lunge) */
+  /** Janela ativa da finta / corte seco (quebra inércia do marcador em jockey) */
+  feintTimer: number;
+  feintCooldown: number;
+  /** Temporizador ativo do bote defensivo físico (standing vs slide tackle) */
   tackleTimer: number;
+  tackleKind: 'stand' | 'slide';
+  tackleRecoverTimer: number;
   tackleCooldown: number;
   tackleDirX: number;
   tackleDirY: number;
@@ -94,24 +123,25 @@ export interface PlayerState {
 
 export const PLAYER_CONSTANTS = {
   RADIUS: 0.48,
-  BASE_SPEED: 6.4, // m/s (trote/corrida normal)
-  SPRINT_SPEED: 9.2, // m/s (arrancada)
-  DRIBBLE_SPEED_FACTOR: 0.91,
-  ACCELERATION: 26,
-  DECELERATION: 20,
+  BASE_SPEED: 6.7, // m/s (corrida controlada — equilibrada com a IA M2)
+  SPRINT_SPEED: 8.9, // m/s (arrancada explosiva)
+  SHIELD_SPEED: 4.3, // m/s (proteção de corpo firme com a bola)
+  DRIBBLE_SPEED_FACTOR: 0.92,
+  ACCELERATION: 27,
+  DECELERATION: 21,
   TURN_RATE_FREE: 18.0, // rad/s sem bola
-  TURN_RATE_DRIBBLE: 12.5, // rad/s conduzindo
-  TURN_RATE_SPRINT_DRIBBLE: 9.2, // rad/s conduzindo em sprint
-  TURN_RATE_AIM: 16.5, // rad/s virando para a mira
-  STAMINA_DRAIN_PER_SEC: 24,
-  STAMINA_REGEN_PER_SEC: 14,
+  TURN_RATE_DRIBBLE: 13.0, // rad/s conduzindo
+  TURN_RATE_SPRINT_DRIBBLE: 9.6, // rad/s conduzindo em sprint
+  TURN_RATE_AIM: 17.0, // rad/s virando para a mira
+  STAMINA_DRAIN_PER_SEC: 22,
+  STAMINA_REGEN_PER_SEC: 15,
   CONTROL_DISTANCE: 1.05,
   MAX_CONTROL_HEIGHT: 1.25,
   HEADER_MIN_HEIGHT: 1.15,
   HEADER_MAX_HEIGHT: 2.55,
   HEADER_RANGE: 1.72,
   DRIBBLE_OFFSET: 0.66,
-  DRIBBLE_SPRINT_OFFSET: 1.04,
+  DRIBBLE_SPRINT_OFFSET: 1.02,
   DRIBBLE_TOUCH_INTERVAL_WALK: 0.17,
   DRIBBLE_TOUCH_INTERVAL_SPRINT: 0.22,
   FIRST_TOUCH_SPEED_THRESHOLD: 6.5,
@@ -128,22 +158,35 @@ export const PLAYER_CONSTANTS = {
   KNOCK_ON_BALL_SPEED: 11.2,
   KNOCK_ON_STAMINA_COST: 10,
   KNOCK_ON_COOLDOWN: 0.55,
-  TACKLE_LUNGE_SPEED: 11.2,
-  TACKLE_DURATION: 0.24,
-  TACKLE_COOLDOWN: 0.58,
-  TACKLE_STAMINA_COST: 11,
+  FEINT_DURATION: 0.32,
+  FEINT_COOLDOWN: 0.52,
+  FEINT_STAMINA_COST: 8,
+  FEINT_BURST_SPEED: 8.6,
+  TACKLE_LUNGE_SPEED: 11.0,
+  TACKLE_DURATION: 0.22,
+  TACKLE_COOLDOWN: 0.5,
+  TACKLE_STAMINA_COST: 9,
+  SLIDE_TACKLE_SPEED: 12.6,
+  SLIDE_TACKLE_DURATION: 0.38,
+  SLIDE_TACKLE_RECOVER: 0.22,
+  SLIDE_TACKLE_COOLDOWN: 0.85,
+  SLIDE_TACKLE_STAMINA_COST: 16,
 };
 
 export function createPlayer(x = PITCH.centerX, y = PITCH.centerY): PlayerState {
+  const initialFacing = -Math.PI / 2;
   return {
     x,
     y,
     vx: 0,
     vy: 0,
-    facing: -Math.PI / 2,
+    facing: initialFacing,
+    facingDir8: angleToDir8(initialFacing),
+    gait: 'idle',
     radius: PLAYER_CONSTANTS.RADIUS,
     stamina: 100,
     hasBall: false,
+    isShielding: false,
     kickCooldown: 0,
     kickAnimTimer: 0,
     chargeTime: 0,
@@ -156,7 +199,11 @@ export function createPlayer(x = PITCH.centerX, y = PITCH.centerY): PlayerState 
     dribbleTouchTimer: 0,
     firstTouchTimer: 0,
     knockOnCooldown: 0,
+    feintTimer: 0,
+    feintCooldown: 0,
     tackleTimer: 0,
+    tackleKind: 'stand',
+    tackleRecoverTimer: 0,
     tackleCooldown: 0,
     tackleDirX: 0,
     tackleDirY: -1,
@@ -224,21 +271,6 @@ export function findAssistedPassTarget(
   }
 
   return best;
-}
-
-/**
- * Gira suavemente um ângulo atual rumo ao ângulo alvo respeitando taxa angular máxima (rad/s).
- */
-export function rotateAngleToward(
-  current: number,
-  target: number,
-  maxDelta: number,
-): number {
-  let diff = target - current;
-  while (diff > Math.PI) diff -= Math.PI * 2;
-  while (diff < -Math.PI) diff += Math.PI * 2;
-  if (Math.abs(diff) <= maxDelta) return target;
-  return current + Math.sign(diff) * maxDelta;
 }
 
 export function buildShotParams(
@@ -416,8 +448,11 @@ export interface PlayerStepResult {
   firstTouch: boolean;
   /** True quando executou uma adiantada/drible rápido (Espaço com a bola) */
   knockedOn: boolean;
-  /** True no frame em que iniciou um bote defensivo físico (lunge) */
+  /** True quando executou uma finta / corte seco rápido */
+  feinted: boolean;
+  /** True no frame em que iniciou um bote defensivo físico ou carrinho */
   tackleStarted: boolean;
+  tackleKind: 'stand' | 'slide' | null;
 }
 
 export function stepPlayer(
@@ -432,7 +467,9 @@ export function stepPlayer(
   let kickPower = 0;
   let firstTouch = false;
   let knockedOn = false;
+  let feinted = false;
   let tackleStarted = false;
+  let tackleKind: 'stand' | 'slide' | null = null;
 
   const shotStyle: ShotStyle = input.shotStyle ?? 'normal';
 
@@ -451,11 +488,23 @@ export function stepPlayer(
   if (player.knockOnCooldown > 0) {
     player.knockOnCooldown = Math.max(0, player.knockOnCooldown - dt);
   }
+  if (player.feintTimer > 0) {
+    player.feintTimer = Math.max(0, player.feintTimer - dt);
+  }
+  if (player.feintCooldown > 0) {
+    player.feintCooldown = Math.max(0, player.feintCooldown - dt);
+  }
   if (player.tackleCooldown > 0) {
     player.tackleCooldown = Math.max(0, player.tackleCooldown - dt);
   }
   if (player.tackleTimer > 0) {
     player.tackleTimer = Math.max(0, player.tackleTimer - dt);
+    if (player.tackleTimer <= 0 && player.tackleKind === 'slide') {
+      player.tackleRecoverTimer = PLAYER_CONSTANTS.SLIDE_TACKLE_RECOVER;
+    }
+  }
+  if (player.tackleRecoverTimer > 0) {
+    player.tackleRecoverTimer = Math.max(0, player.tackleRecoverTimer - dt);
   }
   if (player.headerJumpTimer > 0) {
     player.headerJumpTimer = Math.max(0, player.headerJumpTimer - dt);
@@ -467,18 +516,23 @@ export function stepPlayer(
     }
   }
 
-  // 1. Movimentação suave + Sprint / Stamina + Bote Físico (Lunge) + Frenagem em cortes secos
+  // 1. Movimentação suave + Sprint / Stamina + Proteção Corporal + Bote em Pé vs Carrinho
   const moveDir = normalize({ x: input.moveX, y: input.moveY });
   const isMoving = moveDir.x !== 0 || moveDir.y !== 0;
+  const prevSpeed = Math.hypot(player.vx, player.vy);
 
-  // Inicia bote defensivo físico com impulso (sem a bola, fora de cooldown)
+  // Inicia bote em pé (standing tackle) ou carrinho deslizante (slide tackle com Shift)
+  const wantsTackle = Boolean(input.tackleLunge || input.slideTackle);
   if (
-    input.tackleLunge &&
+    wantsTackle &&
     !player.hasBall &&
     player.tackleTimer <= 0 &&
+    player.tackleRecoverTimer <= 0 &&
     player.tackleCooldown <= 0 &&
     player.stamina >= 6
   ) {
+    const useSlide =
+      Boolean(input.slideTackle) || (input.sprint && prevSpeed > 4.2);
     const lungeTargetDir = isMoving
       ? moveDir
       : normalize({ x: ball.x - player.x, y: ball.y - player.y });
@@ -489,18 +543,48 @@ export function stepPlayer(
 
     player.tackleDirX = safeLunge.x;
     player.tackleDirY = safeLunge.y;
-    player.tackleTimer = PLAYER_CONSTANTS.TACKLE_DURATION;
-    player.tackleCooldown = PLAYER_CONSTANTS.TACKLE_COOLDOWN;
-    player.kickAnimTimer = PLAYER_CONSTANTS.TACKLE_DURATION;
-    player.stamina = Math.max(0, player.stamina - PLAYER_CONSTANTS.TACKLE_STAMINA_COST);
+    player.tackleKind = useSlide ? 'slide' : 'stand';
+    player.tackleTimer = useSlide
+      ? PLAYER_CONSTANTS.SLIDE_TACKLE_DURATION
+      : PLAYER_CONSTANTS.TACKLE_DURATION;
+    player.tackleCooldown = useSlide
+      ? PLAYER_CONSTANTS.SLIDE_TACKLE_COOLDOWN
+      : PLAYER_CONSTANTS.TACKLE_COOLDOWN;
+    player.kickAnimTimer = player.tackleTimer;
+    player.stamina = Math.max(
+      0,
+      player.stamina -
+        (useSlide
+          ? PLAYER_CONSTANTS.SLIDE_TACKLE_STAMINA_COST
+          : PLAYER_CONSTANTS.TACKLE_STAMINA_COST),
+    );
     player.facing = Math.atan2(safeLunge.y, safeLunge.x);
-    player.vx = safeLunge.x * PLAYER_CONSTANTS.TACKLE_LUNGE_SPEED;
-    player.vy = safeLunge.y * PLAYER_CONSTANTS.TACKLE_LUNGE_SPEED;
+    player.facingDir8 = angleToDir8Hysteresis(player.facing, player.facingDir8);
+    const launchSpeed = useSlide
+      ? PLAYER_CONSTANTS.SLIDE_TACKLE_SPEED
+      : PLAYER_CONSTANTS.TACKLE_LUNGE_SPEED;
+    player.vx = safeLunge.x * launchSpeed;
+    player.vy = safeLunge.y * launchSpeed;
     tackleStarted = true;
+    tackleKind = player.tackleKind;
   }
 
   const isLunging = player.tackleTimer > 0;
-  const canSprint = !isLunging && input.sprint && isMoving && player.stamina > 2;
+  const isRecoveringSlide = !isLunging && player.tackleRecoverTimer > 0;
+  player.isShielding =
+    Boolean(input.shield) &&
+    player.hasBall &&
+    !isLunging &&
+    !player.isCharging &&
+    !player.isChargingPass;
+
+  const canSprint =
+    !isLunging &&
+    !isRecoveringSlide &&
+    !player.isShielding &&
+    input.sprint &&
+    isMoving &&
+    player.stamina > 2;
 
   if (canSprint) {
     player.stamina = Math.max(0, player.stamina - PLAYER_CONSTANTS.STAMINA_DRAIN_PER_SEC * dt);
@@ -512,20 +596,43 @@ export function stepPlayer(
   }
 
   if (isLunging) {
-    // Impulso explosivo inicial seguido de desaceleração natural no final do bote
-    const progress = 1 - player.tackleTimer / PLAYER_CONSTANTS.TACKLE_DURATION;
-    const speedFactor = progress < 0.55 ? 1.0 : Math.max(0.32, 1 - (progress - 0.55) * 1.6);
-    player.vx = player.tackleDirX * PLAYER_CONSTANTS.TACKLE_LUNGE_SPEED * speedFactor;
-    player.vy = player.tackleDirY * PLAYER_CONSTANTS.TACKLE_LUNGE_SPEED * speedFactor;
+    const totalDur =
+      player.tackleKind === 'slide'
+        ? PLAYER_CONSTANTS.SLIDE_TACKLE_DURATION
+        : PLAYER_CONSTANTS.TACKLE_DURATION;
+    const baseSpd =
+      player.tackleKind === 'slide'
+        ? PLAYER_CONSTANTS.SLIDE_TACKLE_SPEED
+        : PLAYER_CONSTANTS.TACKLE_LUNGE_SPEED;
+    const progress = 1 - player.tackleTimer / Math.max(0.01, totalDur);
+    const speedFactor =
+      player.tackleKind === 'slide'
+        ? progress < 0.45
+          ? 1.0
+          : Math.max(0.18, 1 - (progress - 0.45) * 1.45)
+        : progress < 0.55
+          ? 1.0
+          : Math.max(0.32, 1 - (progress - 0.55) * 1.6);
+    player.vx = player.tackleDirX * baseSpd * speedFactor;
+    player.vy = player.tackleDirY * baseSpd * speedFactor;
+  } else if (isRecoveringSlide) {
+    // Breve desaceleração levantando do carrinho
+    const drag = Math.exp(-10 * dt);
+    player.vx *= drag;
+    player.vy *= drag;
   } else {
-    const baseMax = canSprint ? PLAYER_CONSTANTS.SPRINT_SPEED : PLAYER_CONSTANTS.BASE_SPEED;
-    let maxSpeed = player.hasBall
-      ? baseMax * PLAYER_CONSTANTS.DRIBBLE_SPEED_FACTOR
-      : baseMax;
+    const baseMax = player.isShielding
+      ? PLAYER_CONSTANTS.SHIELD_SPEED
+      : canSprint
+        ? PLAYER_CONSTANTS.SPRINT_SPEED
+        : PLAYER_CONSTANTS.BASE_SPEED;
+    let maxSpeed =
+      player.hasBall && !player.isShielding
+        ? baseMax * PLAYER_CONSTANTS.DRIBBLE_SPEED_FACTOR
+        : baseMax;
 
     // Leve desaceleração natural ao cortar bruscamente de direção enquanto corre
-    const prevSpeed = Math.hypot(player.vx, player.vy);
-    if (isMoving && prevSpeed > 2.2) {
+    if (isMoving && prevSpeed > 2.2 && player.feintTimer <= 0) {
       const curDirX = player.vx / prevSpeed;
       const curDirY = player.vy / prevSpeed;
       const turnDot = curDirX * moveDir.x + curDirY * moveDir.y;
@@ -557,15 +664,23 @@ export function stepPlayer(
 
   // Animação de passada
   const currentSpeed = Math.hypot(player.vx, player.vy);
-  if (currentSpeed > 0.3 && !isLunging) {
+  if (currentSpeed > 0.3 && !isLunging && !isRecoveringSlide) {
     player.stridePhase += currentSpeed * dt * 2.1;
   }
 
-  // Orientação com inércia angular realista (sem teleporte instantâneo de 180°)
+  // Orientação com inércia angular realista + proteção de costas + histerese direcional
   if (!isLunging) {
     let targetFacing = player.facing;
     let turnRate = PLAYER_CONSTANTS.TURN_RATE_FREE;
-    if (input.chargingShot || input.chargingPass) {
+    if (player.isShielding && input.nearestThreatPos) {
+      // Proteção corporal ativa: vira as costas para o marcador mais próximo, escondendo a bola à frente!
+      const awayX = player.x - input.nearestThreatPos.x;
+      const awayY = player.y - input.nearestThreatPos.y;
+      if (Math.hypot(awayX, awayY) > 0.15) {
+        targetFacing = Math.atan2(awayY, awayX);
+        turnRate = PLAYER_CONSTANTS.TURN_RATE_AIM;
+      }
+    } else if (input.chargingShot || input.chargingPass) {
       const aimDx = input.aimWorld.x - player.x;
       const aimDy = input.aimWorld.y - player.y;
       if (Math.hypot(aimDx, aimDy) > 0.2) {
@@ -592,7 +707,15 @@ export function stepPlayer(
     }
 
     player.facing = rotateAngleToward(player.facing, targetFacing, turnRate * dt);
+    player.facingDir8 = angleToDir8Hysteresis(player.facing, player.facingDir8);
   }
+
+  player.gait = classifyGait(
+    currentSpeed,
+    PLAYER_CONSTANTS.BASE_SPEED,
+    player.isShielding,
+    isLunging && player.tackleKind === 'slide',
+  );
 
   // 2. Domínio, Primeiro Toque Real (First Touch) e Condução Dinâmica
   const wasHavingBall = player.hasBall;
@@ -664,8 +787,57 @@ export function stepPlayer(
     player.firstTouchTimer = 0;
   }
 
-  // Adiantada / Drible Rápido (Espaço com a bola): projeta a bola no espaço + arranque!
+  // Finta / Corte Seco Rápido (V explícito, ou Espaço ao cortar direção bruscamente em corrida!)
+  const isSharpCutRequest =
+    Boolean(input.skillCut) ||
+    (Boolean(input.knockOn) &&
+      isMoving &&
+      prevSpeed > 2.4 &&
+      (player.vx / prevSpeed) * moveDir.x + (player.vy / prevSpeed) * moveDir.y < 0.52);
+
   if (
+    isSharpCutRequest &&
+    player.hasBall &&
+    !blockBallControl &&
+    player.feintCooldown <= 0 &&
+    player.stamina >= PLAYER_CONSTANTS.FEINT_STAMINA_COST
+  ) {
+    // Escolhe direção do corte: direção de WASD, ou perpendicular para o lado do cursor se não moveu WASD
+    let cutDir: Vec2;
+    if (isMoving) {
+      cutDir = moveDir;
+    } else {
+      const aimSide =
+        (input.aimWorld.x - player.x) * -Math.sin(player.facing) +
+        (input.aimWorld.y - player.y) * Math.cos(player.facing);
+      const sideSign = aimSide >= 0 ? 1 : -1;
+      cutDir = normalize({
+        x: Math.cos(player.facing) * 0.45 - Math.sin(player.facing) * sideSign * 0.9,
+        y: Math.sin(player.facing) * 0.45 + Math.cos(player.facing) * sideSign * 0.9,
+      });
+    }
+
+    player.facing = Math.atan2(cutDir.y, cutDir.x);
+    player.facingDir8 = angleToDir8Hysteresis(player.facing, player.facingDir8);
+    player.vx = cutDir.x * PLAYER_CONSTANTS.FEINT_BURST_SPEED;
+    player.vy = cutDir.y * PLAYER_CONSTANTS.FEINT_BURST_SPEED;
+    ball.x = player.x + cutDir.x * 0.78;
+    ball.y = player.y + cutDir.y * 0.78;
+    ball.vx = cutDir.x * (PLAYER_CONSTANTS.FEINT_BURST_SPEED + 1.2);
+    ball.vy = cutDir.y * (PLAYER_CONSTANTS.FEINT_BURST_SPEED + 1.2);
+    ball.z = 0;
+    ball.vz = 0;
+    player.feintTimer = PLAYER_CONSTANTS.FEINT_DURATION;
+    player.feintCooldown = PLAYER_CONSTANTS.FEINT_COOLDOWN;
+    player.dribbleTouchTimer = 0.14;
+    player.firstTouchTimer = 0;
+    player.stamina = Math.max(0, player.stamina - PLAYER_CONSTANTS.FEINT_STAMINA_COST);
+    feinted = true;
+  }
+
+  // Adiantada / Drible Rápido (Espaço com a bola em linha reta ou parado): projeta a bola no espaço + arranque!
+  if (
+    !feinted &&
     input.knockOn &&
     player.hasBall &&
     !blockBallControl &&
@@ -691,6 +863,7 @@ export function stepPlayer(
     player.kickCooldown = 0.18;
     player.knockOnCooldown = PLAYER_CONSTANTS.KNOCK_ON_COOLDOWN;
     player.facing = Math.atan2(burstDir.y, burstDir.x);
+    player.facingDir8 = angleToDir8Hysteresis(player.facing, player.facingDir8);
     player.vx = burstDir.x * Math.min(PLAYER_CONSTANTS.SPRINT_SPEED * 1.12, currentSpeed + 2.4);
     player.vy = burstDir.y * Math.min(PLAYER_CONSTANTS.SPRINT_SPEED * 1.12, currentSpeed + 2.4);
     player.stamina = Math.max(0, player.stamina - PLAYER_CONSTANTS.KNOCK_ON_STAMINA_COST);
@@ -1005,5 +1178,14 @@ export function stepPlayer(
     player.bufferedAction = null;
   }
 
-  return { kicked, kickKind, kickPower, firstTouch, knockedOn, tackleStarted };
+  return {
+    kicked,
+    kickKind,
+    kickPower,
+    firstTouch,
+    knockedOn,
+    feinted,
+    tackleStarted,
+    tackleKind,
+  };
 }

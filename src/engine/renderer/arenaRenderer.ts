@@ -620,7 +620,7 @@ function drawMatchFieldActor(
   }
   drawCastShadow(ctx, actor.x, actor.y, 0.46, 0.27, 1.72);
   const speed = Math.hypot(actor.vx, actor.vy);
-  const dir8 = angleToDir8(actor.facing);
+  const dir8 = actor.facingDir8 ?? angleToDir8(actor.facing);
   const { action, frame } = resolvePlayerAnim(
     speed,
     actor.stridePhase,
@@ -724,15 +724,60 @@ function drawPlayer(
   player: PlayerState,
   kit: KitPalette = KIT_PLAYER_TRAINING,
 ): void {
-  // Efeito sutil no chão durante bote físico (lunge)
-  if (player.tackleTimer > 0) {
-    const alpha = Math.min(1, player.tackleTimer / PLAYER_CONSTANTS.TACKLE_DURATION);
+  // Feedback diegético no chão: Proteção Corporal (C), Finta/Corte Seco e Bote em Pé vs Carrinho
+  if (player.isShielding) {
     ctx.save();
-    ctx.strokeStyle = `rgba(56, 189, 248, ${alpha * 0.85})`;
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
     ctx.lineWidth = 0.14;
     ctx.beginPath();
-    ctx.arc(player.x, player.y + 0.08, 0.92, 0, Math.PI * 2);
+    ctx.arc(
+      player.x,
+      player.y + 0.08,
+      0.95,
+      player.facing + Math.PI * 0.45,
+      player.facing + Math.PI * 1.55,
+    );
     ctx.stroke();
+    ctx.restore();
+  }
+
+  if (player.feintTimer > 0) {
+    const alpha = Math.min(1, player.feintTimer / PLAYER_CONSTANTS.FEINT_DURATION);
+    ctx.save();
+    ctx.strokeStyle = `rgba(132, 204, 22, ${alpha * 0.9})`;
+    ctx.lineWidth = 0.13;
+    ctx.setLineDash([0.3, 0.2]);
+    ctx.beginPath();
+    ctx.arc(player.x, player.y + 0.08, 0.85 + (1 - alpha) * 0.45, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  if (player.tackleTimer > 0) {
+    const isSlide = player.tackleKind === 'slide';
+    const maxDur = isSlide
+      ? PLAYER_CONSTANTS.SLIDE_TACKLE_DURATION
+      : PLAYER_CONSTANTS.TACKLE_DURATION;
+    const alpha = Math.min(1, player.tackleTimer / maxDur);
+    ctx.save();
+    if (isSlide) {
+      // Rastro alongado de carrinho na grama
+      ctx.strokeStyle = `rgba(224, 242, 254, ${alpha * 0.82})`;
+      ctx.lineWidth = 0.42;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(player.x - player.tackleDirX * 1.5, player.y - player.tackleDirY * 1.5);
+      ctx.lineTo(player.x + player.tackleDirX * 0.45, player.y + player.tackleDirY * 0.45);
+      ctx.stroke();
+      ctx.lineCap = 'butt';
+    } else {
+      ctx.strokeStyle = `rgba(56, 189, 248, ${alpha * 0.85})`;
+      ctx.lineWidth = 0.14;
+      ctx.beginPath();
+      ctx.arc(player.x, player.y + 0.08, 0.92, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -747,7 +792,7 @@ function drawPlayer(
   drawCastShadow(ctx, player.x, player.y, 0.48, 0.28, 1.72);
 
   const speed = Math.hypot(player.vx, player.vy);
-  const dir8 = angleToDir8(player.facing);
+  const dir8 = player.facingDir8 ?? angleToDir8(player.facing);
   const { action, frame } = resolvePlayerAnim(
     speed,
     player.stridePhase,

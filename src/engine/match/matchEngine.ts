@@ -125,8 +125,12 @@ export class MatchEngine {
   private pendingQuickPass = false;
   private pendingLobPass = false;
   private pendingKnockOn = false;
+  private pendingSkillCut = false;
   private pendingUserTackle = false;
+  private pendingUserSlideTackle = false;
   private pendingEarlySetPiece = false;
+  private cameraLookAheadX = 0;
+  private cameraLookAheadY = 0;
   private curveSetting = 0;
   private shotStyle: ShotStyle = 'normal';
 
@@ -251,7 +255,9 @@ export class MatchEngine {
     this.pendingQuickPass = false;
     this.pendingLobPass = false;
     this.pendingKnockOn = false;
+    this.pendingSkillCut = false;
     this.pendingUserTackle = false;
+    this.pendingUserSlideTackle = false;
     this.pendingEarlySetPiece = false;
   }
 
@@ -304,7 +310,10 @@ export class MatchEngine {
       releasePass: this.pendingReleasePass,
       lobPass: this.pendingLobPass,
       knockOn: this.pendingKnockOn,
+      skillCut: this.pendingSkillCut,
+      shield: this.keys.has('KeyC'),
       tackleLunge: this.pendingUserTackle,
+      slideTackle: this.pendingUserSlideTackle,
       shotStyle: this.getEffectiveShotStyle(),
       curveSetting: this.curveSetting,
       earlySetPieceRequest: this.pendingEarlySetPiece,
@@ -315,7 +324,9 @@ export class MatchEngine {
     this.pendingQuickPass = false;
     this.pendingLobPass = false;
     this.pendingKnockOn = false;
+    this.pendingSkillCut = false;
     this.pendingUserTackle = false;
+    this.pendingUserSlideTackle = false;
     this.pendingEarlySetPiece = false;
 
     this.processSimulationEvents(events);
@@ -438,9 +449,13 @@ export class MatchEngine {
           this.sound.playKick(0.32);
           this.spawnGrassBurst(evt.x, evt.y, 7);
           break;
+        case 'feint':
+          this.sound.playBounce(0.34);
+          this.spawnGrassBurst(evt.x, evt.y, 9);
+          break;
         case 'tackle_started':
-          this.sound.playBounce(0.45);
-          this.spawnGrassBurst(evt.x, evt.y, 8);
+          this.sound.playBounce(evt.kind === 'slide' ? 0.62 : 0.45);
+          this.spawnGrassBurst(evt.x, evt.y, evt.kind === 'slide' ? 14 : 8);
           break;
         case 'tackle_won':
           this.sound.playSave(0.55);
@@ -526,14 +541,34 @@ export class MatchEngine {
   }
 
   private updateCamera(dt: number): void {
+    // Câmera Look-Ahead Dinâmica (M2): antecipa corrida do jogador + velocidade da bola + mira ao carregar
+    const rawLookX = this.sim.player.vx * 0.42 + this.sim.ball.vx * 0.12;
+    const rawLookY = this.sim.player.vy * 0.48 + this.sim.ball.vy * 0.14;
+    const aimPull =
+      this.sim.player.isCharging || this.sim.player.isChargingPass ? 0.16 : 0;
+    const aimLookX = (this.aimWorld.x - this.sim.player.x) * aimPull;
+    const aimLookY = (this.aimWorld.y - this.sim.player.y) * aimPull;
+
+    const clampedLookX = Math.max(-5.2, Math.min(5.2, rawLookX + aimLookX));
+    const clampedLookY = Math.max(-6.4, Math.min(6.4, rawLookY + aimLookY));
+    const lookSmooth = Math.min(1, 3.6 * dt);
+    this.cameraLookAheadX += (clampedLookX - this.cameraLookAheadX) * lookSmooth;
+    this.cameraLookAheadY += (clampedLookY - this.cameraLookAheadY) * lookSmooth;
+
     const targetX = this.sim.activeSetPiece
       ? this.sim.player.x * 0.45 + this.sim.ball.x * 0.45 + PITCH.centerX * 0.1
-      : this.sim.player.x * 0.6 + this.sim.ball.x * 0.25 + PITCH.centerX * 0.15;
+      : this.sim.player.x * 0.58 +
+        this.sim.ball.x * 0.27 +
+        PITCH.centerX * 0.15 +
+        this.cameraLookAheadX;
     const targetY = this.sim.activeSetPiece
       ? this.sim.player.y * 0.48 + this.sim.ball.y * 0.52 - 2.0
-      : this.sim.player.y * 0.62 + this.sim.ball.y * 0.38 - 4.0;
+      : this.sim.player.y * 0.6 +
+        this.sim.ball.y * 0.4 -
+        3.2 +
+        this.cameraLookAheadY;
 
-    const smooth = Math.min(1, 5.4 * dt);
+    const smooth = Math.min(1, 5.6 * dt);
     this.camera.x += (targetX - this.camera.x) * smooth;
     this.camera.y += (targetY - this.camera.y) * smooth;
 
@@ -758,8 +793,12 @@ export class MatchEngine {
     if (e.code === 'F3' && !e.repeat) {
       e.preventDefault();
       this.toggleTacticalDebug();
-    } else if (e.code === 'KeyC') {
+    } else if (e.code === 'KeyC' && !this.sim.player.hasBall) {
       this.resetCurve();
+    } else if (e.code === 'KeyV' && !e.repeat && this.sim.rules.phase === 'playing') {
+      if (this.sim.player.hasBall) {
+        this.pendingSkillCut = true;
+      }
     } else if (e.code === 'KeyF' && !e.repeat) {
       this.cycleShotStyle();
     } else if (e.code === 'KeyX' && !e.repeat && this.sim.rules.phase === 'playing') {
@@ -833,7 +872,12 @@ export class MatchEngine {
       if (canPreChargeBall) {
         this.rightMouseDown = true;
       } else {
-        this.pendingUserTackle = true;
+        const sprinting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+        if (sprinting) {
+          this.pendingUserSlideTackle = true;
+        } else {
+          this.pendingUserTackle = true;
+        }
       }
     }
   };

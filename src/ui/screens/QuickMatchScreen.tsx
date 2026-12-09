@@ -744,10 +744,11 @@ export function QuickMatchScreen({ onExit }: QuickMatchScreenProps) {
         <div className="hidden rounded border border-black/40 bg-[#141a21]/82 px-3 py-1.5 text-xs font-semibold text-slate-200 shadow-lg md:block">
           <span className="font-extrabold text-white">WASD+Shift</span> Correr ·{' '}
           <span className="font-extrabold text-[#4ade80]">Esq.</span> Chute/Cabeceio ·{' '}
-          <span className="font-extrabold text-[#38bdf8]">Dir.</span> Passe (segurar) / Bote ·{' '}
-          <span className="font-extrabold text-[#c084fc]">X</span> Enfiada Alta ·{' '}
-          <span className="font-extrabold text-white">Espaço</span> Drible / Pedir ·{' '}
-          <span className="font-extrabold text-[#facc15]">F</span> Rasteiro/Cavadinha ·{' '}
+          <span className="font-extrabold text-[#38bdf8]">Dir.</span> Passe / Bote (+Shift Carrinho) ·{' '}
+          <span className="font-extrabold text-white">Espaço/V</span> Corte/Adiantada/Pedir ·{' '}
+          <span className="font-extrabold text-[#facc15]">C</span> Proteger ·{' '}
+          <span className="font-extrabold text-[#c084fc]">X</span> Lob ·{' '}
+          <span className="font-extrabold text-[#facc15]">F</span> Chute ·{' '}
           <span className="font-extrabold text-[#facc15]">Q/E/Scroll</span> Curva
         </div>
       </div>

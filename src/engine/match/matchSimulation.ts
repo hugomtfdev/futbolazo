@@ -95,7 +95,10 @@ export interface MatchStepInput {
   releasePass: boolean;
   lobPass: boolean;
   knockOn: boolean;
+  skillCut?: boolean;
+  shield?: boolean;
   tackleLunge: boolean;
+  slideTackle?: boolean;
   shotStyle: ShotStyle;
   curveSetting: number;
   earlySetPieceRequest?: boolean;
@@ -155,7 +158,8 @@ export type MatchSimEvent =
     }
   | { type: 'first_touch'; x: number; y: number }
   | { type: 'knock_on'; x: number; y: number }
-  | { type: 'tackle_started'; x: number; y: number }
+  | { type: 'feint'; x: number; y: number }
+  | { type: 'tackle_started'; kind: 'stand' | 'slide'; x: number; y: number }
   | { type: 'tackle_won'; by: 'away' | 'home' | 'user'; x: number; y: number }
   | { type: 'interception'; team: TeamSide; x: number; y: number }
   | {
@@ -593,6 +597,18 @@ export class MatchSimulation {
           this.passAssistTarget = null;
         }
 
+        // Encontra marcador adversário mais próximo para orientar proteção corporal de costas
+        let nearestThreatPos: Vec2 | null = null;
+        let nearestThreatDist = 12;
+        for (const a of this.fieldActors) {
+          if (a.team !== 'away') continue;
+          const d = Math.hypot(a.x - this.player.x, a.y - this.player.y);
+          if (d < nearestThreatDist) {
+            nearestThreatDist = d;
+            nearestThreatPos = { x: a.x, y: a.y };
+          }
+        }
+
         const playerResult = stepPlayer(
           this.player,
           this.ball,
@@ -608,7 +624,11 @@ export class MatchSimulation {
             releasePass: input.releasePass,
             lobPass: input.lobPass,
             knockOn: input.knockOn,
+            skillCut: input.skillCut,
+            shield: input.shield,
+            nearestThreatPos,
             tackleLunge: input.tackleLunge,
+            slideTackle: input.slideTackle,
             shotStyle: input.shotStyle,
             passAssistTarget: this.passAssistTarget,
             curveSetting: input.curveSetting,
@@ -649,9 +669,16 @@ export class MatchSimulation {
           events.push({ type: 'knock_on', x: this.ball.x, y: this.ball.y });
         }
 
+        if (playerResult.feinted) {
+          this.lastTouchTeam = 'home';
+          this.lastTouchActor = 'user';
+          events.push({ type: 'feint', x: this.player.x, y: this.player.y });
+        }
+
         if (playerResult.tackleStarted) {
           events.push({
             type: 'tackle_started',
+            kind: playerResult.tackleKind ?? 'stand',
             x: this.player.x,
             y: this.player.y,
           });
@@ -961,6 +988,7 @@ export class MatchSimulation {
         vy: this.player.vy,
         radius: this.player.radius,
         hasBall: this.player.hasBall,
+        isShielding: this.player.isShielding,
         kickCooldown: this.player.kickCooldown,
         isUser: true,
       });

@@ -104,6 +104,7 @@ export class TrainingArenaEngine {
   private pendingQuickPass = false;
   private pendingLobPass = false;
   private pendingKnockOn = false;
+  private pendingSkillCut = false;
   private curveSetting = 0;
   private shotStyle: ShotStyle = 'normal';
 
@@ -291,6 +292,8 @@ export class TrainingArenaEngine {
         releasePass: this.pendingReleasePass,
         lobPass: this.pendingLobPass,
         knockOn: this.pendingKnockOn,
+        skillCut: this.pendingSkillCut,
+        shield: this.keys.has('KeyC'),
         shotStyle: this.getEffectiveShotStyle(),
         curveSetting: this.curveSetting,
       },
@@ -303,6 +306,7 @@ export class TrainingArenaEngine {
     this.pendingQuickPass = false;
     this.pendingLobPass = false;
     this.pendingKnockOn = false;
+    this.pendingSkillCut = false;
 
     if (playerResult.firstTouch) {
       this.sound.playBounce(0.28);
@@ -312,6 +316,11 @@ export class TrainingArenaEngine {
     if (playerResult.knockedOn) {
       this.sound.playKick(0.32);
       this.spawnGrassBurst(this.ball.x, this.ball.y, 7);
+    }
+
+    if (playerResult.feinted) {
+      this.sound.playBounce(0.34);
+      this.spawnGrassBurst(this.player.x, this.player.y, 9);
     }
 
     if (playerResult.kicked) {
@@ -685,8 +694,10 @@ export class TrainingArenaEngine {
       this.setDrill('freekick');
     } else if (e.code === 'Digit3') {
       this.setDrill('penalty');
-    } else if (e.code === 'KeyC') {
+    } else if (e.code === 'KeyC' && !this.player.hasBall) {
       this.resetCurve();
+    } else if (e.code === 'KeyV' && !e.repeat && this.player.hasBall) {
+      this.pendingSkillCut = true;
     } else if (e.code === 'KeyF' && !e.repeat) {
       this.cycleShotStyle();
     } else if (e.code === 'KeyX' && !e.repeat) {

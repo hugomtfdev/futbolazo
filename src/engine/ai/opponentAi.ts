@@ -12,7 +12,13 @@ import {
 } from '@/engine/ai/tactics';
 import { kickBall, type BallState } from '@/engine/physics/ball';
 import { isBodyShieldingBall } from '@/engine/physics/collisions';
+import {
+  applyActorFirstTouch,
+  stepActorLocomotion,
+  stepActorPhysicalDribble,
+} from '@/engine/physics/locomotion';
 import { distance, normalize, type Vec2 } from '@/engine/physics/vector2';
+import { angleToDir8Hysteresis } from '@/engine/renderer/animator';
 
 export interface OpponentAiStepResult {
   /** IDs dos atletas (adversários ou marcador da casa) atualmente em ação direta */
@@ -38,6 +44,7 @@ export const OPPONENT_AI_CONSTANTS = {
   TACKLE_RANGE_VS_AI: 0.98,
   USER_TACKLE_RANGE_PASSIVE: 1.12,
   USER_TACKLE_RANGE_ACTIVE: 1.55,
+  USER_SLIDE_TACKLE_RANGE: 1.94,
   TACKLE_IMMUNITY_SECONDS: 0.6,
   AUTO_PASS_HOLD_TIME: 1.28,
   PRESSURED_PASS_DISTANCE: 3.8,
@@ -47,33 +54,10 @@ export const OPPONENT_AI_CONSTANTS = {
 function steerActorToward(
   actor: MatchFieldActor,
   target: Vec2,
-  maxSpeed: number,
   dt: number,
+  options: { sprint?: boolean; jockey?: boolean; lookAt?: Vec2; speedMultiplier?: number } = {},
 ): void {
-  const dx = target.x - actor.x;
-  const dy = target.y - actor.y;
-  const dist = Math.hypot(dx, dy);
-
-  let desiredVx = 0;
-  let desiredVy = 0;
-  if (dist > 0.14) {
-    const spd = Math.min(maxSpeed, dist * 4.4);
-    desiredVx = (dx / dist) * spd;
-    desiredVy = (dy / dist) * spd;
-  }
-
-  const accel = Math.min(1, 12.5 * dt);
-  actor.vx += (desiredVx - actor.vx) * accel;
-  actor.vy += (desiredVy - actor.vy) * accel;
-
-  actor.x = Math.max(1.5, Math.min(PITCH.width - 1.5, actor.x + actor.vx * dt));
-  actor.y = Math.max(1.5, Math.min(PITCH.height - 1.5, actor.y + actor.vy * dt));
-
-  const speed = Math.hypot(actor.vx, actor.vy);
-  if (speed > 0.45) {
-    actor.stridePhase += speed * dt * 2.1;
-    actor.facing = Math.atan2(actor.vy, actor.vx);
-  }
+  stepActorLocomotion(actor, target, dt, options);
 }
 
 function computeAwayPassSpeed(dist: number): number {
@@ -116,6 +100,7 @@ function executeAwayPass(
   carrier.kickCooldown = 0.5;
   carrier.kickAnimTimer = 0.26;
   carrier.facing = Math.atan2(dir.y, dir.x);
+  carrier.facingDir8 = angleToDir8Hysteresis(carrier.facing, carrier.facingDir8);
   return Math.min(1, speed / 26);
 }
 
@@ -203,14 +188,17 @@ export function stepOpponentAi(
     if (!aiOnly) {
     const distUserToBall = distance(player, ball);
     const userLunging = userTackleAttempt || player.tackleTimer > 0;
-    const userTackleRange = userLunging
-      ? OPPONENT_AI_CONSTANTS.USER_TACKLE_RANGE_ACTIVE
-      : OPPONENT_AI_CONSTANTS.USER_TACKLE_RANGE_PASSIVE;
+    const userSliding = player.tackleTimer > 0 && player.tackleKind === 'slide';
+    const userTackleRange = userSliding
+      ? OPPONENT_AI_CONSTANTS.USER_SLIDE_TACKLE_RANGE
+      : userLunging
+        ? OPPONENT_AI_CONSTANTS.USER_TACKLE_RANGE_ACTIVE
+        : OPPONENT_AI_CONSTANTS.USER_TACKLE_RANGE_PASSIVE;
     const awayShielding = isBodyShieldingBall(awayCarrier, ball, player);
 
     const userCanDispossess =
       (!awayShielding && distUser <= userTackleRange) ||
-      distUserToBall <= (userLunging ? 1.25 : 0.82);
+      distUserToBall <= (userSliding ? 1.55 : userLunging ? 1.25 : 0.82);
 
     if (
       player.kickCooldown <= 0 &&
@@ -219,24 +207,26 @@ export function stepOpponentAi(
     ) {
       awayCarrier.hasBall = false;
       awayCarrier.holdBallTimer = 0;
-      awayCarrier.kickCooldown = 0.85;
+      awayCarrier.kickCooldown = userSliding ? 1.0 : 0.85;
 
       // Empurrão físico de dividida no adversário desarmado
       const pushDir = normalize({
         x: awayCarrier.x - player.x,
         y: awayCarrier.y - player.y,
       });
-      awayCarrier.vx += pushDir.x * 2.8;
-      awayCarrier.vy += pushDir.y * 2.8;
+      const pushForce = userSliding ? 4.2 : 2.8;
+      awayCarrier.vx += pushDir.x * pushForce;
+      awayCarrier.vy += pushDir.y * pushForce;
 
-      if (userLunging && distUserToBall > 1.12) {
+      if (userSliding || (userLunging && distUserToBall > 1.12)) {
         const pokeDir =
           player.tackleTimer > 0
             ? { x: player.tackleDirX, y: player.tackleDirY }
             : normalize({ x: ball.x - player.x, y: ball.y - player.y });
-        ball.vx = pokeDir.x * 8.2;
-        ball.vy = pokeDir.y * 8.2;
-        ball.vz = 1.1;
+        const pokeSpeed = userSliding ? 11.2 : 8.2;
+        ball.vx = pokeDir.x * pokeSpeed;
+        ball.vy = pokeDir.y * pokeSpeed;
+        ball.vz = userSliding ? 1.45 : 1.1;
         player.hasBall = false;
       } else {
         player.hasBall = true;
@@ -278,8 +268,12 @@ export function stepOpponentAi(
         PITCH.bottomGoal,
         shieldedVsHome,
       );
-      const speedMult = jockey.commitTackle ? 1.06 : 0.96;
-      steerActorToward(homePresser, jockey.target, homePresser.maxSpeed * speedMult, dt);
+      steerActorToward(homePresser, jockey.target, dt, {
+        sprint: jockey.commitTackle,
+        jockey: !jockey.commitTackle,
+        lookAt: ball,
+        speedMultiplier: jockey.commitTackle ? 1.02 : 0.94,
+      });
 
       const canSteal =
         jockey.commitTackle &&
@@ -317,7 +311,11 @@ export function stepOpponentAi(
         awayReceivers,
         PITCH.bottomGoal,
       );
-      steerActorToward(homeCover, coverTarget, homeCover.maxSpeed * 0.95, dt);
+      steerActorToward(homeCover, coverTarget, dt, {
+        sprint: secondaryHome.dist > 10,
+        lookAt: awayCarrier,
+        speedMultiplier: 0.96,
+      });
     }
 
     // 1C. Adversário conduz com desvio de obstáculos e decide finalização ou passe inteligente
@@ -325,26 +323,15 @@ export function stepOpponentAi(
     awayCarrier.holdBallTimer += dt;
 
     const homeOpponents: Vec2[] = aiOnly ? homeActors : [player, ...homeActors];
-    const dribbleTarget = computeObstacleAvoidanceDribble(awayCarrier, homeOpponents);
-    steerActorToward(awayCarrier, dribbleTarget, awayCarrier.maxSpeed * 0.92, dt);
-
-    const targetBallX =
-      awayCarrier.x + Math.cos(awayCarrier.facing) * OPPONENT_AI_CONSTANTS.DRIBBLE_OFFSET;
-    const targetBallY =
-      awayCarrier.y + Math.sin(awayCarrier.facing) * OPPONENT_AI_CONSTANTS.DRIBBLE_OFFSET;
-    const pull = Math.min(1, 14 * dt);
-    ball.x += (targetBallX - ball.x) * pull;
-    ball.y += (targetBallY - ball.y) * pull;
-    ball.vx = awayCarrier.vx;
-    ball.vy = awayCarrier.vy;
-    ball.z = Math.max(0, ball.z - 8 * dt);
-    ball.vz = 0;
-    ball.spin *= 0.72;
-    ball.topspin *= 0.72;
-    ball.rotation += Math.hypot(awayCarrier.vx, awayCarrier.vy) * 0.56 * dt;
-
     const nearestHomeThreat = Math.min(distUser, bestHomeDist);
     const underPressure = nearestHomeThreat <= OPPONENT_AI_CONSTANTS.PRESSURED_PASS_DISTANCE;
+
+    const dribbleTarget = computeObstacleAvoidanceDribble(awayCarrier, homeOpponents);
+    steerActorToward(awayCarrier, dribbleTarget, dt, {
+      sprint: nearestHomeThreat > 6.5,
+      speedMultiplier: 0.92,
+    });
+    stepActorPhysicalDribble(awayCarrier, ball, dt);
     const inShootZone =
       awayCarrier.y >= PITCH.height - OPPONENT_AI_CONSTANTS.SHOOT_RANGE_FROM_SOUTH_GOAL &&
       Math.abs(awayCarrier.x - PITCH.centerX) <= 17.0;
@@ -447,7 +434,9 @@ export function stepOpponentAi(
       const presser = primary.actor;
       activeActorIds.add(presser.id);
 
-      const shielded = isBodyShieldingBall(carrierPos, ball, presser);
+      const shielded =
+        isBodyShieldingBall(carrierPos, ball, presser) ||
+        (userHasBall && player.isShielding);
       const jockey = computeJockeyTarget(
         presser,
         carrierPos,
@@ -457,23 +446,28 @@ export function stepOpponentAi(
         shielded,
       );
 
-      // Jockey mantém postura firme fechando o gol; no gatilho de bote acelera para o desarme
-      const speedMult = jockey.commitTackle ? 1.05 : 0.95;
-      steerActorToward(presser, jockey.target, presser.maxSpeed * speedMult, dt);
+      // Se o usuário acabou de executar uma finta/corte seco, o marcador sente a inércia do corte!
+      const fooledByFeint = userHasBall && player.feintTimer > 0;
+      const effectiveCommit = jockey.commitTackle && !fooledByFeint;
 
-      // Mantém o marcador voltado para o portador/bola durante a contenção
-      if (!jockey.commitTackle) {
-        presser.facing = Math.atan2(ball.y - presser.y, ball.x - presser.x);
-      }
+      steerActorToward(presser, jockey.target, dt, {
+        sprint: effectiveCommit,
+        jockey: !effectiveCommit,
+        lookAt: ball,
+        speedMultiplier: fooledByFeint ? 0.62 : effectiveCommit ? 1.02 : 0.94,
+      });
 
       const postDist = distance(presser, carrierPos);
       const distToBall = distance(presser, ball);
-      const shieldedAfter = isBodyShieldingBall(carrierPos, ball, presser);
+      const shieldedAfter =
+        isBodyShieldingBall(carrierPos, ball, presser) ||
+        (userHasBall && player.isShielding);
 
       if (userHasBall) {
         const canReachUserBall =
-          (!shieldedAfter && postDist <= OPPONENT_AI_CONSTANTS.TACKLE_RANGE_VS_USER) ||
-          distToBall <= 0.76;
+          !fooledByFeint &&
+          ((!shieldedAfter && postDist <= OPPONENT_AI_CONSTANTS.TACKLE_RANGE_VS_USER) ||
+            (!player.isShielding && distToBall <= 0.76));
         if (player.kickCooldown <= 0 && canReachUserBall) {
           player.hasBall = false;
           player.firstTouchTimer = 0;
@@ -524,7 +518,11 @@ export function stepOpponentAi(
         homeReceivers,
         PITCH.topGoal,
       );
-      steerActorToward(cover, coverTarget, cover.maxSpeed * 0.95, dt);
+      steerActorToward(cover, coverTarget, dt, {
+        sprint: secondary.dist > 10,
+        lookAt: carrierPos,
+        speedMultiplier: 0.96,
+      });
     }
 
     return {
@@ -547,6 +545,7 @@ export function stepOpponentAi(
         opp.hasBall = true;
         opp.holdBallTimer = 0;
         opp.tackleImmunityTimer = OPPONENT_AI_CONSTANTS.TACKLE_IMMUNITY_SECONDS;
+        applyActorFirstTouch(opp, ball);
         awayCarrier = opp;
         intercepted = true;
         activeActorIds.add(opp.id);
@@ -580,12 +579,13 @@ export function stepOpponentAi(
         x: Math.max(1.8, Math.min(PITCH.width - 1.8, ball.x + ball.vx * 0.22)),
         y: Math.max(1.8, Math.min(PITCH.height - 1.8, ball.y + ball.vy * 0.22)),
       };
-      steerActorToward(chaser, interceptPoint, chaser.maxSpeed * 1.08, dt);
+      steerActorToward(chaser, interceptPoint, dt, { sprint: true });
 
       if (distance(chaser, ball) <= OPPONENT_AI_CONSTANTS.CONTROL_DISTANCE) {
         chaser.hasBall = true;
         chaser.holdBallTimer = 0;
         chaser.tackleImmunityTimer = OPPONENT_AI_CONSTANTS.TACKLE_IMMUNITY_SECONDS;
+        applyActorFirstTouch(chaser, ball);
         awayCarrier = chaser;
         intercepted = true;
       }

@@ -31,6 +31,31 @@ export function angleToDir8(angleRad: number): Direction8 {
   return ORDERED_DIRS[index];
 }
 
+/**
+ * Converte ângulo em radianos para Direction8 aplicando margem de histerese (~8° padrão)
+ * ao redor das fronteiras de 45°, eliminando tremulação/flicker de sprites em giros suaves.
+ */
+export function angleToDir8Hysteresis(
+  angleRad: number,
+  prevDir: Direction8 | undefined,
+  marginRad = 0.14,
+): Direction8 {
+  if (!prevDir) return angleToDir8(angleRad);
+  const prevVec = DIR8_VECTORS[prevDir];
+  if (!prevVec) return angleToDir8(angleRad);
+
+  let diff = angleRad - prevVec.angle;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+
+  // Fronteira nominal entre duas direções é PI/8 (22.5°). Só troca ao ultrapassar PI/8 + marginRad.
+  const keepThreshold = Math.PI / 8 + marginRad;
+  if (Math.abs(diff) <= keepThreshold) {
+    return prevDir;
+  }
+  return angleToDir8(angleRad);
+}
+
 export function resolvePlayerAnim(
   speed: number,
   stridePhase: number,

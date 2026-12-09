@@ -14,6 +14,7 @@ export interface PhysicsBody {
   height?: number;
   mass?: number;
   hasBall?: boolean;
+  isShielding?: boolean;
   kickCooldown?: number;
   isGoalkeeper?: boolean;
   isUser?: boolean;
@@ -92,9 +93,13 @@ export function resolveBodyCollisions(
 
         contacts++;
 
-        // Massa efetiva: portador da bola ou goleiro têm leve estabilidade extra para sensação de jogo sólida
-        const massA = (a.mass ?? 1) * (a.isGoalkeeper ? 1.35 : a.hasBall ? 1.12 : 1);
-        const massB = (b.mass ?? 1) * (b.isGoalkeeper ? 1.35 : b.hasBall ? 1.12 : 1);
+        // Massa efetiva: goleiro ou atleta protegendo a bola com o corpo têm estabilidade extra sólida
+        const massA =
+          (a.mass ?? 1) *
+          (a.isGoalkeeper ? 1.35 : a.isShielding ? 1.48 : a.hasBall ? 1.12 : 1);
+        const massB =
+          (b.mass ?? 1) *
+          (b.isGoalkeeper ? 1.35 : b.isShielding ? 1.48 : b.hasBall ? 1.12 : 1);
         const invMassA = 1 / massA;
         const invMassB = 1 / massB;
         const invMassSum = invMassA + invMassB;
