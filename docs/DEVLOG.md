@@ -4,6 +4,15 @@ Registro cronológico das decisões, entregas e aprendizados da nossa dupla indi
 
 ---
 
+## [2026-12-09] — Sprint 2.6 (G3): IA dos 21 Jogadores 2.0 (Linha de Passe, Movimentação Sem Bola, Jockey & Finalização)
+### Entregas Realizadas
+- **Módulo Tático Compartilhado (`src/engine/ai/tactics.ts`):** Análise geométrica de corredor de passe (`evaluatePassLane` e `selectSmartPassTarget`) diferenciando passe rasteiro aberto, lançamento por cima (`lob` com backspin para superar bloqueio intermediário) e passe de desafogo sob pressão; condução com desvio dinâmico de obstáculos (`computeObstacleAvoidanceDribble`); finalização inteligente lendo posicionamento do goleiro e bloqueios de zagueiros (`computeSmartShotDecision` — rasteiro no canto aberto, colocado com curva ou cavadinha se o goleiro sair muito); contenção *jockey* com gatilho de bote (`computeJockeyTarget`) e cobertura inteligente de linha de passe (`computeCoverDefenderTarget`).
+- **Movimentação Ofensiva Sem Bola & Compactação (`src/engine/ai/formations.ts`):** Novo `computeTacticalTarget` integrando 4 padrões ofensivos com posse (corrida em profundidade/"facão" nas costas da zaga, triangulação com desmarque da sombra de marcação, *overlap* do lateral pelo corredor externo e presença coordenada complementar ao `#9` na grande área) além de compactação defensiva sem a posse.
+- **Integração na Partida (`src/engine/ai/teammateAi.ts`, `src/engine/ai/opponentAi.ts`, `src/engine/match/matchEngine.ts`):** Companheiros e adversários agora desviam de marcadores, usam *lob* inclusive em pedidos de passe do usuário com linha bloqueada, finalizam mirando o canto oposto ao goleiro e defendem com dupla coordenada (*jockey* + cobertura, tanto casa quanto visitante).
+- **Testes:** 6 novos testes unitários em `tests/match/tacticsAi.test.ts` validando todos os pilares da G3 (`74/74` passando).
+
+---
+
 ## [2026-12-09] — Sprint 2.6 (G2): Controles Expressivos, Rasteiro/Cavadinha, Passe Assistido, Cabeceio & Bote Físico
 ### Entregas Realizadas
 - **Arsenal de Chutes & Curva Tática (`src/engine/match/player.ts`):** Três estilos selecionáveis via **`F`** (ou atalho `Ctrl` para rasteiro instantâneo), mantendo a curva por **Scroll / `Q` / `E`**: **Rasteiro** (`low`, mais veloz, rente ao gramado com topspin), **Normal/Colocado** (`normal`) e **Cavadinha** (`chip`, arco alto com backspin que freia no quique).

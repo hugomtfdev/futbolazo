@@ -2,6 +2,14 @@ import { PITCH } from '@/engine/match/pitch';
 import { type PlayerState } from '@/engine/match/player';
 import { type MatchFieldActor } from '@/engine/ai/formations';
 import { computeLeadPassTarget } from '@/engine/ai/teammateAi';
+import {
+  computeCoverDefenderTarget,
+  computeJockeyTarget,
+  computeObstacleAvoidanceDribble,
+  computeSmartShotDecision,
+  selectSmartPassTarget,
+  type PassOptionCandidate,
+} from '@/engine/ai/tactics';
 import { kickBall, type BallState } from '@/engine/physics/ball';
 import { isBodyShieldingBall } from '@/engine/physics/collisions';
 import { distance, normalize, type Vec2 } from '@/engine/physics/vector2';
@@ -31,9 +39,9 @@ export const OPPONENT_AI_CONSTANTS = {
   USER_TACKLE_RANGE_PASSIVE: 1.12,
   USER_TACKLE_RANGE_ACTIVE: 1.55,
   TACKLE_IMMUNITY_SECONDS: 0.6,
-  AUTO_PASS_HOLD_TIME: 1.3,
-  PRESSURED_PASS_DISTANCE: 3.5,
-  SHOOT_RANGE_FROM_SOUTH_GOAL: 23.5,
+  AUTO_PASS_HOLD_TIME: 1.28,
+  PRESSURED_PASS_DISTANCE: 3.8,
+  SHOOT_RANGE_FROM_SOUTH_GOAL: 24.0,
 } as const;
 
 function steerActorToward(
@@ -76,27 +84,31 @@ function computeAwayPassSpeed(dist: number): number {
 function executeAwayPass(
   carrier: MatchFieldActor,
   ball: BallState,
-  receiver: MatchFieldActor,
+  targetPos: Vec2,
+  targetVel: Vec2,
+  useLob = false,
 ): number {
-  const dist = distance(carrier, receiver);
-  const speed = computeAwayPassSpeed(dist);
-  const lead = computeLeadPassTarget(
-    carrier,
-    { x: receiver.x, y: receiver.y },
-    { x: receiver.vx, y: receiver.vy },
-    speed,
-  );
+  const dist = distance(carrier, targetPos);
+  const speed = useLob
+    ? Math.max(14, Math.min(23.5, 11.2 + dist * 0.34))
+    : computeAwayPassSpeed(dist);
+  const lead = computeLeadPassTarget(carrier, targetPos, targetVel, speed);
   const dir = normalize({
     x: lead.x - ball.x,
     y: lead.y - ball.y,
   });
-  const loft = dist > 22 ? Math.min(3.8, (dist - 20) * 0.2) : 0.25;
+  const loft = useLob
+    ? Math.max(4.6, Math.min(6.4, 4.1 + dist * 0.065))
+    : dist > 23
+      ? Math.min(3.8, (dist - 20) * 0.2)
+      : 0.25;
 
   kickBall(ball, {
     direction: dir,
     speed,
     loft,
     spin: 0,
+    topspin: useLob ? -0.36 : 0.06,
   });
 
   carrier.hasBall = false;
@@ -107,66 +119,30 @@ function executeAwayPass(
   return Math.min(1, speed / 26);
 }
 
-function executeShotOnSouthGoal(carrier: MatchFieldActor, ball: BallState): number {
-  // Mira um dos cantos do Gol Sul (y = 105)
-  const aimOffset = carrier.x < PITCH.centerX ? 2.25 : -2.25;
-  const target: Vec2 = {
-    x: PITCH.centerX + aimOffset,
-    y: PITCH.bottomGoal.lineY,
-  };
-  const dir = normalize({
-    x: target.x - ball.x,
-    y: target.y - ball.y,
-  });
-
-  const shotSpeed = 24.0;
-  kickBall(ball, {
-    direction: dir,
-    speed: shotSpeed,
-    loft: 2.2,
-    spin: carrier.x < PITCH.centerX ? 0.25 : -0.25,
-  });
-
-  carrier.hasBall = false;
-  carrier.holdBallTimer = 0;
-  carrier.kickCooldown = 0.55;
-  carrier.kickAnimTimer = 0.28;
-  carrier.facing = Math.atan2(dir.y, dir.x);
-  return 0.78;
-}
-
-function selectBestAwayPassTarget(
+function buildAwayPassCandidates(
   carrier: MatchFieldActor,
   awayActors: MatchFieldActor[],
-): MatchFieldActor | null {
-  let bestScore = -Infinity;
-  let best: MatchFieldActor | null = null;
-
+): PassOptionCandidate[] {
+  const list: PassOptionCandidate[] = [];
   for (const ally of awayActors) {
     if (ally.id === carrier.id) continue;
-    const dist = distance(carrier, ally);
-    if (dist < 6 || dist > 32) continue;
-
-    // Progresso em direção ao Gol Sul (+Y)
-    const progressSouth = ally.y - carrier.y;
-    if (progressSouth < 2.5) continue;
-
-    const score = progressSouth * 1.35 - Math.abs(dist - 16) * 0.35;
-    if (score > bestScore) {
-      bestScore = score;
-      best = ally;
-    }
+    list.push({
+      id: ally.id,
+      pos: { x: ally.x, y: ally.y },
+      vel: { x: ally.vx, y: ally.vy },
+      isUser: false,
+    });
   }
-
-  return best;
+  return list;
 }
 
 /**
- * Executa a IA adversária (Sprint 2.3):
- * - Marcação por papel: 1 marcador pressiona o portador + 1 cobertura fecha linha de passe (sem enxame)
- * - Desarme justo sobre usuário/companheiros e possibilidade do usuário dar o bote de volta
- * - Interceptação de bolas livres/passes errados
- * - Transição ofensiva conduzindo, tabelando e finalizando no Gol Sul (y = 105)
+ * Executa a IA 2.0 adversária & coordenação defensiva (G3):
+ * - Marcação Jockey coordenada (contenção pelo lado do gol + gatilho de bote + 2º marcador em cobertura de linha de passe)
+ * - Mesma marcação coordenada (pressão + cobertura) para defensores da casa quando o adversário ataca
+ * - Condução ofensiva com desvio de obstáculos
+ * - Passe com análise de linha (rasteiro, lançamento por cima/lob e desafogo sob pressão)
+ * - Finalização inteligente lendo goleiro da casa e bloqueios
  */
 export function stepOpponentAi(
   actors: MatchFieldActor[],
@@ -174,6 +150,7 @@ export function stepOpponentAi(
   ball: BallState,
   dt: number,
   userTackleAttempt = false,
+  homeGoalkeeperPos: Vec2 | null = null,
 ): OpponentAiStepResult {
   const activeActorIds = new Set<string>();
   let kicked = false;
@@ -218,7 +195,7 @@ export function stepOpponentAi(
     }
   }
 
-  // === CASO 1: ADVERSÁRIO TEM A POSSE (ataque rumo ao Gol Sul + defesa da casa tentando recuperar) ===
+  // === CASO 1: ADVERSÁRIO TEM A POSSE (ataque rumo ao Gol Sul + defesa coordenada da casa) ===
   if (awayCarrier) {
     // 1A. Usuário tentando dar o bote físico (lunge) / recuperar a bola!
     const distUser = distance(player, awayCarrier);
@@ -251,7 +228,6 @@ export function stepOpponentAi(
       awayCarrier.vy += pushDir.y * 2.8;
 
       if (userLunging && distUserToBall > 1.12) {
-        // Bote no limite do alcance: bola espirra viva na direção do bote (dividida real!)
         const pokeDir =
           player.tackleTimer > 0
             ? { x: player.tackleDirX, y: player.tackleDirY }
@@ -261,7 +237,6 @@ export function stepOpponentAi(
         ball.vz = 1.1;
         player.hasBall = false;
       } else {
-        // Desarme limpo: usuário ganha a posse imediatamente com controle
         player.hasBall = true;
         player.firstTouchTimer = 0.12;
         player.tackleTimer = 0;
@@ -279,30 +254,37 @@ export function stepOpponentAi(
       };
     }
 
-    // 1B. Um companheiro da casa pressiona o portador adversário
-    let homePresser: MatchFieldActor | null = null;
-    let bestHomeDist = 20;
-    for (const ally of homeActors) {
-      if (ally.kickCooldown > 0) continue;
-      const d = distance(ally, awayCarrier);
-      if (d < bestHomeDist) {
-        bestHomeDist = d;
-        homePresser = ally;
-      }
-    }
+    // 1B. Defesa coordenada da casa: 1 marcador em Jockey + 1 cobertura de linha de passe
+    const sortedHome = homeActors
+      .filter((a) => a.kickCooldown <= 0)
+      .map((a) => ({ actor: a, dist: distance(a, awayCarrier!) }))
+      .sort((a, b) => a.dist - b.dist);
 
-    if (homePresser) {
+    const bestHomeDist = sortedHome[0] ? sortedHome[0].dist : 99;
+    const primaryHome = sortedHome[0];
+    if (primaryHome && primaryHome.dist <= 22) {
+      const homePresser = primaryHome.actor;
       activeActorIds.add(homePresser.id);
-      const pressTarget: Vec2 = {
-        x: awayCarrier.x,
-        y: Math.min(PITCH.height - 2, awayCarrier.y + 0.6),
-      };
-      steerActorToward(homePresser, pressTarget, homePresser.maxSpeed * 1.05, dt);
 
-      if (
+      const shieldedVsHome = isBodyShieldingBall(awayCarrier, ball, homePresser);
+      const jockey = computeJockeyTarget(
+        homePresser,
+        awayCarrier,
+        { x: awayCarrier.vx, y: awayCarrier.vy },
+        ball,
+        PITCH.bottomGoal,
+        shieldedVsHome,
+      );
+      const speedMult = jockey.commitTackle ? 1.06 : 0.96;
+      steerActorToward(homePresser, jockey.target, homePresser.maxSpeed * speedMult, dt);
+
+      const canSteal =
+        jockey.commitTackle &&
         awayCarrier.tackleImmunityTimer <= 0 &&
-        distance(homePresser, awayCarrier) <= OPPONENT_AI_CONSTANTS.TACKLE_RANGE_VS_AI
-      ) {
+        ((!shieldedVsHome && distance(homePresser, awayCarrier) <= OPPONENT_AI_CONSTANTS.TACKLE_RANGE_VS_AI) ||
+          distance(homePresser, ball) <= 0.78);
+
+      if (canSteal) {
         awayCarrier.hasBall = false;
         awayCarrier.holdBallTimer = 0;
         awayCarrier.kickCooldown = 0.78;
@@ -322,20 +304,26 @@ export function stepOpponentAi(
       }
     }
 
-    // 1C. Adversário conduz em direção ao Gol Sul (y = 105) e decide passe ou finalização
+    const secondaryHome = sortedHome[1];
+    if (secondaryHome && secondaryHome.dist <= 26) {
+      const homeCover = secondaryHome.actor;
+      activeActorIds.add(homeCover.id);
+      const awayReceivers = awayActors.filter((a) => a.id !== awayCarrier!.id);
+      const coverTarget = computeCoverDefenderTarget(
+        awayCarrier,
+        awayReceivers,
+        PITCH.bottomGoal,
+      );
+      steerActorToward(homeCover, coverTarget, homeCover.maxSpeed * 0.95, dt);
+    }
+
+    // 1C. Adversário conduz com desvio de obstáculos e decide finalização ou passe inteligente
     activeActorIds.add(awayCarrier.id);
     awayCarrier.holdBallTimer += dt;
 
-    // Puxa gradualmente para o corredor central ao aproximar da grande área Sul
-    const targetX =
-      awayCarrier.y > PITCH.height - 34
-        ? awayCarrier.x + (PITCH.centerX - awayCarrier.x) * 0.35
-        : awayCarrier.x;
-    const dribbleTarget: Vec2 = {
-      x: Math.max(6, Math.min(PITCH.width - 6, targetX)),
-      y: Math.min(PITCH.height - 12, awayCarrier.y + 14),
-    };
-    steerActorToward(awayCarrier, dribbleTarget, awayCarrier.maxSpeed * 0.9, dt);
+    const homeOpponents: Vec2[] = [player, ...homeActors];
+    const dribbleTarget = computeObstacleAvoidanceDribble(awayCarrier, homeOpponents);
+    steerActorToward(awayCarrier, dribbleTarget, awayCarrier.maxSpeed * 0.92, dt);
 
     const targetBallX =
       awayCarrier.x + Math.cos(awayCarrier.facing) * OPPONENT_AI_CONSTANTS.DRIBBLE_OFFSET;
@@ -353,23 +341,69 @@ export function stepOpponentAi(
     ball.rotation += Math.hypot(awayCarrier.vx, awayCarrier.vy) * 0.56 * dt;
 
     const nearestHomeThreat = Math.min(distUser, bestHomeDist);
+    const underPressure = nearestHomeThreat <= OPPONENT_AI_CONSTANTS.PRESSURED_PASS_DISTANCE;
     const inShootZone =
       awayCarrier.y >= PITCH.height - OPPONENT_AI_CONSTANTS.SHOOT_RANGE_FROM_SOUTH_GOAL &&
-      Math.abs(awayCarrier.x - PITCH.centerX) <= 16.5;
+      Math.abs(awayCarrier.x - PITCH.centerX) <= 17.0;
 
     if (inShootZone && awayCarrier.holdBallTimer >= 0.35) {
-      kickPower = executeShotOnSouthGoal(awayCarrier, ball);
-      kicked = true;
-      kickKind = 'shot';
-      awayCarrier = null;
+      const shotDecision = computeSmartShotDecision(
+        awayCarrier,
+        ball,
+        PITCH.bottomGoal,
+        homeGoalkeeperPos,
+        homeOpponents,
+      );
+
+      if (shotDecision.shouldShoot) {
+        kickBall(ball, shotDecision.params);
+        awayCarrier.hasBall = false;
+        awayCarrier.holdBallTimer = 0;
+        awayCarrier.kickCooldown = 0.55;
+        awayCarrier.kickAnimTimer = 0.28;
+        awayCarrier.facing = Math.atan2(
+          shotDecision.params.direction.y,
+          shotDecision.params.direction.x,
+        );
+        kickPower = shotDecision.power;
+        kicked = true;
+        kickKind = 'shot';
+        awayCarrier = null;
+      } else {
+        const candidates = buildAwayPassCandidates(awayCarrier, awayActors);
+        const passChoice = selectSmartPassTarget(awayCarrier, candidates, homeOpponents, true);
+        if (passChoice) {
+          kickPower = executeAwayPass(
+            awayCarrier,
+            ball,
+            passChoice.candidate.pos,
+            passChoice.candidate.vel,
+            passChoice.useLob,
+          );
+          kicked = true;
+          kickKind = 'pass';
+          awayCarrier = null;
+        }
+      }
     } else if (
-      (nearestHomeThreat <= OPPONENT_AI_CONSTANTS.PRESSURED_PASS_DISTANCE &&
-        awayCarrier.holdBallTimer >= 0.42) ||
+      (underPressure && awayCarrier.holdBallTimer >= 0.4) ||
       awayCarrier.holdBallTimer >= OPPONENT_AI_CONSTANTS.AUTO_PASS_HOLD_TIME
     ) {
-      const receiver = selectBestAwayPassTarget(awayCarrier, awayActors);
-      if (receiver) {
-        kickPower = executeAwayPass(awayCarrier, ball, receiver);
+      const candidates = buildAwayPassCandidates(awayCarrier, awayActors);
+      const passChoice = selectSmartPassTarget(
+        awayCarrier,
+        candidates,
+        homeOpponents,
+        underPressure,
+      );
+      if (passChoice) {
+        kickPower = executeAwayPass(
+          awayCarrier,
+          ball,
+          passChoice.candidate.pos,
+          passChoice.candidate.vel,
+          passChoice.useLob,
+        );
         kicked = true;
         kickKind = 'pass';
         awayCarrier = null;
@@ -389,11 +423,14 @@ export function stepOpponentAi(
     };
   }
 
-  // === CASO 2: TIME DA CASA TEM A POSSE (1 marcador pressiona + 1 faz cobertura) ===
+  // === CASO 2: TIME DA CASA TEM A POSSE (1 marcador em Jockey + 1 cobertura de linha de passe) ===
   if (player.hasBall || homeCarrier) {
     const carrierPos: Vec2 = player.hasBall
       ? { x: player.x, y: player.y }
       : { x: homeCarrier!.x, y: homeCarrier!.y };
+    const carrierVel: Vec2 = player.hasBall
+      ? { x: player.vx, y: player.vy }
+      : { x: homeCarrier!.vx, y: homeCarrier!.vy };
 
     // Ordena adversários elegíveis por distância ao portador
     const sortedAway = awayActors
@@ -406,19 +443,32 @@ export function stepOpponentAi(
       const presser = primary.actor;
       activeActorIds.add(presser.id);
 
-      // Fecha ângulo ligeiramente pelo lado do Gol Norte para marcar com inteligência
-      const pressTarget: Vec2 = {
-        x: carrierPos.x,
-        y: Math.max(3, carrierPos.y - 0.55),
-      };
-      steerActorToward(presser, pressTarget, presser.maxSpeed * 1.04, dt);
+      const shielded = isBodyShieldingBall(carrierPos, ball, presser);
+      const jockey = computeJockeyTarget(
+        presser,
+        carrierPos,
+        carrierVel,
+        ball,
+        PITCH.topGoal,
+        shielded,
+      );
+
+      // Jockey mantém postura firme fechando o gol; no gatilho de bote acelera para o desarme
+      const speedMult = jockey.commitTackle ? 1.05 : 0.95;
+      steerActorToward(presser, jockey.target, presser.maxSpeed * speedMult, dt);
+
+      // Mantém o marcador voltado para o portador/bola durante a contenção
+      if (!jockey.commitTackle) {
+        presser.facing = Math.atan2(ball.y - presser.y, ball.x - presser.x);
+      }
 
       const postDist = distance(presser, carrierPos);
       const distToBall = distance(presser, ball);
-      const shielded = isBodyShieldingBall(carrierPos, ball, presser);
+      const shieldedAfter = isBodyShieldingBall(carrierPos, ball, presser);
+
       if (player.hasBall) {
         const canReachUserBall =
-          (!shielded && postDist <= OPPONENT_AI_CONSTANTS.TACKLE_RANGE_VS_USER) ||
+          (!shieldedAfter && postDist <= OPPONENT_AI_CONSTANTS.TACKLE_RANGE_VS_USER) ||
           distToBall <= 0.76;
         if (player.kickCooldown <= 0 && canReachUserBall) {
           player.hasBall = false;
@@ -434,7 +484,7 @@ export function stepOpponentAi(
         }
       } else if (homeCarrier) {
         const canReachAllyBall =
-          (!shielded && postDist <= OPPONENT_AI_CONSTANTS.TACKLE_RANGE_VS_AI) ||
+          (!shieldedAfter && postDist <= OPPONENT_AI_CONSTANTS.TACKLE_RANGE_VS_AI) ||
           distToBall <= 0.78;
         if (homeCarrier.tackleImmunityTimer <= 0 && canReachAllyBall) {
           homeCarrier.hasBall = false;
@@ -449,7 +499,7 @@ export function stepOpponentAi(
       }
     }
 
-    // 2º marcador faz cobertura / fecha linha de passe entre bola e Gol Norte (ou marca o usuário!)
+    // 2º marcador faz cobertura inteligente fechando o passe para o atacante mais perigoso
     const secondary = sortedAway[1];
     if (
       !awayCarrier &&
@@ -459,18 +509,16 @@ export function stepOpponentAi(
       const cover = secondary.actor;
       activeActorIds.add(cover.id);
 
-      const coverTarget: Vec2 = homeCarrier
-        ? {
-            // Fecha a linha de passe para o centroavante do usuário
-            x: (carrierPos.x + player.x) * 0.5,
-            y: Math.max(6, (carrierPos.y + player.y) * 0.5 - 1.5),
-          }
-        : {
-            // Faz sobra defensiva entre o usuário e o Gol Norte
-            x: carrierPos.x + (PITCH.centerX - carrierPos.x) * 0.3,
-            y: Math.max(6, carrierPos.y - 7.5),
-          };
-      steerActorToward(cover, coverTarget, cover.maxSpeed * 0.94, dt);
+      const homeReceivers: Vec2[] = player.hasBall
+        ? homeActors
+        : [player, ...homeActors.filter((a) => a.id !== homeCarrier?.id)];
+
+      const coverTarget = computeCoverDefenderTarget(
+        carrierPos,
+        homeReceivers,
+        PITCH.topGoal,
+      );
+      steerActorToward(cover, coverTarget, cover.maxSpeed * 0.95, dt);
     }
 
     return {

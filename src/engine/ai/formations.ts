@@ -1,6 +1,13 @@
 import { PITCH } from '@/engine/match/pitch';
 import { type TeamSide } from '@/engine/match/matchRules';
-import { type Vec2 } from '@/engine/physics/vector2';
+import { distance, type Vec2 } from '@/engine/physics/vector2';
+
+export interface TacticalFormationContext {
+  possessionTeam: TeamSide | null;
+  carrierPos: Vec2 | null;
+  carrierId?: string | null;
+  userPos?: Vec2;
+}
 
 export type FieldRole =
   | 'LB'
@@ -174,8 +181,224 @@ export function computeZoneTarget(actor: MatchFieldActor, ballPos: Vec2): Vec2 {
   };
 }
 
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+function getOpponentBacklineY(
+  team: TeamSide,
+  allActors: readonly MatchFieldActor[],
+): number {
+  const oppDefenders = allActors.filter(
+    (a) => a.team !== team && a.line === 'def',
+  );
+  if (oppDefenders.length === 0) {
+    return team === 'home' ? 24 : PITCH.height - 24;
+  }
+  if (team === 'home') {
+    // Última linha adversária defendendo o Gol Norte (menor Y)
+    return Math.min(...oppDefenders.map((d) => d.y));
+  }
+  // Última linha da casa defendendo o Gol Sul (maior Y)
+  return Math.max(...oppDefenders.map((d) => d.y));
+}
+
+function shiftAwayFromMarker(
+  target: Vec2,
+  opponents: readonly MatchFieldActor[],
+): Vec2 {
+  let tx = target.x;
+  let ty = target.y;
+
+  for (const opp of opponents) {
+    const dx = tx - opp.x;
+    const dy = ty - opp.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 3.4) {
+      // Desmarque lateral para sair da sombra do marcador
+      const side = dx >= 0 ? 1 : -1;
+      tx += side * (3.6 - dist);
+      ty += (dy >= 0 ? 1 : -1) * 0.9;
+    }
+  }
+
+  return {
+    x: clamp(tx, 4.2, PITCH.width - 4.2),
+    y: clamp(ty, 6.5, PITCH.height - 6.5),
+  };
+}
+
 /**
- * Move os 19 atletas de linha suavemente em direção às suas zonas táticas,
+ * Calcula o alvo tático inteligente de cada atleta sem bola (G3 — IA 2.0):
+ * - Com a posse: corrida em profundidade ("facão"), triangulação com desmarque,
+ *   ultrapassagem lateral (overlap) e presença coordenada na área
+ * - Sem a posse: compactação defensiva fechando o funil central entre bola e gol
+ */
+export function computeTacticalTarget(
+  actor: MatchFieldActor,
+  ballPos: Vec2,
+  context?: TacticalFormationContext,
+  allActors?: readonly MatchFieldActor[],
+): { target: Vec2; urgentRun: boolean } {
+  const base = computeZoneTarget(actor, ballPos);
+  if (!context || context.possessionTeam === null) {
+    return { target: base, urgentRun: false };
+  }
+
+  const attackDirY = actor.team === 'home' ? -1 : 1;
+  const carrierPos = context.carrierPos ?? ballPos;
+  const actorsList = allActors ?? [];
+  const opponents = actorsList.filter((a) => a.team !== actor.team);
+
+  // === FASE SEM POSSE: COMPACTAÇÃO DEFENSIVA ===
+  if (context.possessionTeam !== actor.team) {
+    // Recua o bloco na direção do próprio gol e fecha o funil central
+    const retreatShift =
+      actor.line === 'def' ? 4.2 : actor.line === 'mid' ? 6.0 : 7.0;
+    const funnelX =
+      base.x + (ballPos.x - base.x) * (actor.line === 'def' ? 0.16 : 0.22);
+    const compactY = base.y - attackDirY * retreatShift;
+
+    const minY = actor.team === 'home' && actor.line === 'def' ? 48 : 8;
+    const maxY =
+      actor.team === 'away' && actor.line === 'def'
+        ? PITCH.height - 48
+        : PITCH.height - 8;
+
+    return {
+      target: {
+        x: clamp(funnelX, 4.5, PITCH.width - 4.5),
+        y: clamp(compactY, minY, maxY),
+      },
+      urgentRun: false,
+    };
+  }
+
+  // === FASE COM POSSE: MOVIMENTAÇÃO OFENSIVA SEM BOLA ===
+  const distToGoalY =
+    actor.team === 'home' ? carrierPos.y : PITCH.height - carrierPos.y;
+  const inAttackingThird = distToGoalY <= 33;
+  const inBuildUpOrMid = distToGoalY > 24 && distToGoalY <= 82;
+  const isLeftSide = actor.anchorX < PITCH.centerX;
+  const isFullback = actor.role === 'LB' || actor.role === 'RB';
+  const isWinger = actor.role === 'LM' || actor.role === 'RM';
+  const isCentralMid = actor.role === 'LCM' || actor.role === 'RCM';
+  const carrierOnMyFlank = isLeftSide
+    ? carrierPos.x < PITCH.centerX - 2
+    : carrierPos.x > PITCH.centerX + 2;
+
+  // 1. PRESENÇA COORDENADA NA ÁREA (último terço)
+  if (inAttackingThird) {
+    const goalY = actor.team === 'home' ? 0 : PITCH.height;
+
+    if (actor.line === 'fwd') {
+      // Ocupa espaço complementar ao usuário (#9) para não aglomerar na área
+      let boxX = isLeftSide ? PITCH.centerX - 6.5 : PITCH.centerX + 6.5;
+      if (actor.team === 'home' && context.userPos) {
+        if (Math.abs(context.userPos.x - boxX) < 5.5) {
+          boxX =
+            context.userPos.x < PITCH.centerX
+              ? PITCH.centerX + 7.2
+              : PITCH.centerX - 7.2;
+        }
+      }
+      const boxY = goalY - attackDirY * 10.2;
+      return {
+        target: shiftAwayFromMarker({ x: boxX, y: boxY }, opponents),
+        urgentRun: true,
+      };
+    }
+
+    if (isWinger && !carrierOnMyFlank) {
+      // Ponta do lado oposto fecha no 2º pau para cruzamentos
+      const farPostX = isLeftSide ? PITCH.centerX - 9.2 : PITCH.centerX + 9.2;
+      const farPostY = goalY - attackDirY * 11.8;
+      return {
+        target: shiftAwayFromMarker({ x: farPostX, y: farPostY }, opponents),
+        urgentRun: true,
+      };
+    }
+
+    if (isCentralMid && carrierOnMyFlank) {
+      // Volante do lado da bola chega na entrada da meia-lua (rebote / chute de fora)
+      const edgeX = PITCH.centerX + (isLeftSide ? -4.5 : 4.5);
+      const edgeY = goalY - attackDirY * 20.5;
+      return {
+        target: shiftAwayFromMarker({ x: edgeX, y: edgeY }, opponents),
+        urgentRun: false,
+      };
+    }
+  }
+
+  // 2. CORRIDA EM PROFUNDIDADE ("FACÃO" NAS COSTAS DA ZAGA)
+  if (actor.line === 'fwd' && inBuildUpOrMid) {
+    const oppBacklineY = getOpponentBacklineY(actor.team, actorsList);
+    // Ataca a diagonal entre zagueiro e lateral adversário
+    let runX =
+      carrierPos.x < PITCH.centerX
+        ? PITCH.centerX + 8.5
+        : PITCH.centerX - 8.5;
+    if (actor.team === 'home' && context.userPos) {
+      // Evita cruzar o mesmo corredor do usuário (#9)
+      if (Math.abs(context.userPos.x - runX) < 6.0) {
+        runX =
+          context.userPos.x < PITCH.centerX
+            ? Math.min(PITCH.width - 10, context.userPos.x + 12)
+            : Math.max(10, context.userPos.x - 12);
+      }
+    }
+    const runY = clamp(
+      oppBacklineY + attackDirY * 3.8,
+      9.5,
+      PITCH.height - 9.5,
+    );
+    return {
+      target: shiftAwayFromMarker({ x: runX, y: runY }, opponents),
+      urgentRun: true,
+    };
+  }
+
+  // 3. OVERLAP LATERAL (ultrapassagem do lateral pelo corredor externo)
+  if (isFullback && carrierOnMyFlank && distToGoalY <= 66 && distToGoalY >= 16) {
+    const wideX = isLeftSide ? 6.2 : PITCH.width - 6.2;
+    const overlapY = clamp(
+      carrierPos.y + attackDirY * 11.5,
+      11.5,
+      PITCH.height - 11.5,
+    );
+    return {
+      target: { x: wideX, y: overlapY },
+      urgentRun: true,
+    };
+  }
+
+  // 4. TRIANGULAÇÃO & DESMARQUE (meia/ponta oferecendo linha de passe limpa)
+  if (actor.line === 'mid') {
+    const distCarrier = distance(actor, carrierPos);
+    if (distCarrier >= 6 && distCarrier <= 28) {
+      const sideOffset = isLeftSide ? -9.5 : 9.5;
+      const triangleX = isWinger
+        ? isLeftSide
+          ? Math.min(base.x, 12.5)
+          : Math.max(base.x, PITCH.width - 12.5)
+        : clamp(carrierPos.x + sideOffset, 8, PITCH.width - 8);
+      const triangleY = clamp(
+        carrierPos.y + attackDirY * (isWinger ? 9.5 : 5.5),
+        10,
+        PITCH.height - 10,
+      );
+      return {
+        target: shiftAwayFromMarker({ x: triangleX, y: triangleY }, opponents),
+        urgentRun: isWinger && !carrierOnMyFlank,
+      };
+    }
+  }
+
+  return { target: base, urgentRun: false };
+}
+
+/**
+ * Move os 19 atletas de linha suavemente em direção às suas zonas táticas (e corridas ofensivas G3),
  * aplicando separação leve para evitar sobreposição.
  */
 export function stepFormationActors(
@@ -184,6 +407,7 @@ export function stepFormationActors(
   dt: number,
   holdKickoff = false,
   skipIds?: ReadonlySet<string>,
+  context?: TacticalFormationContext,
 ): void {
   const minSeparation = 2.2;
 
@@ -191,9 +415,10 @@ export function stepFormationActors(
     const actor = actors[i];
     if (skipIds?.has(actor.id)) continue;
 
-    const target = holdKickoff
-      ? { x: actor.kickoffX, y: actor.kickoffY }
-      : computeZoneTarget(actor, ballPos);
+    const tactical = holdKickoff
+      ? { target: { x: actor.kickoffX, y: actor.kickoffY }, urgentRun: false }
+      : computeTacticalTarget(actor, ballPos, context, actors);
+    const target = tactical.target;
 
     let dx = target.x - actor.x;
     let dy = target.y - actor.y;
@@ -219,7 +444,8 @@ export function stepFormationActors(
     let desiredVy = 0;
 
     if (distToTarget > 0.35) {
-      const desiredSpeed = Math.min(actor.maxSpeed, distToTarget * 2.4);
+      const topSpeed = tactical.urgentRun ? actor.maxSpeed * 1.07 : actor.maxSpeed;
+      const desiredSpeed = Math.min(topSpeed, distToTarget * 2.5);
       desiredVx = (dx / distToTarget) * desiredSpeed;
       desiredVy = (dy / distToTarget) * desiredSpeed;
     }

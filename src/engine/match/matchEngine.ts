@@ -409,6 +409,7 @@ export class MatchEngine {
             this.passRequest,
             dt,
             opponentInitiallyHasBall,
+            { x: this.awayGoalkeeper.x, y: this.awayGoalkeeper.y },
           )
         : {
             activeActorIds: new Set<string>(),
@@ -442,6 +443,7 @@ export class MatchEngine {
             this.ball,
             dt,
             this.pendingUserTackle,
+            { x: this.homeGoalkeeper.x, y: this.homeGoalkeeper.y },
           )
         : {
             activeActorIds: new Set<string>(),
@@ -718,14 +720,35 @@ export class MatchEngine {
         }
       }
 
-      // 6. Posicionamento tático em bloco dos demais atletas de linha (4-4-2)
+      // 6. Posicionamento tático 2.0 (facão, triangulação, overlap, área e compactação defensiva)
       if (this.rules.phase === 'playing' || this.rules.phase === 'kickoff') {
+        const currentAiCarrier = this.fieldActors.find((a) => a.hasBall) ?? null;
+        const possessionTeam: TeamSide | null = this.player.hasBall
+          ? 'home'
+          : currentAiCarrier
+            ? currentAiCarrier.team
+            : this.lastTouchTeam;
+        const carrierPos: Vec2 | null = this.player.hasBall
+          ? { x: this.player.x, y: this.player.y }
+          : currentAiCarrier
+            ? { x: currentAiCarrier.x, y: currentAiCarrier.y }
+            : { x: this.ball.x, y: this.ball.y };
+        const carrierId = this.player.hasBall
+          ? 'user'
+          : currentAiCarrier?.id ?? null;
+
         stepFormationActors(
           this.fieldActors,
           { x: this.ball.x, y: this.ball.y },
           dt,
           this.rules.phase === 'kickoff',
           combinedActiveIds,
+          {
+            possessionTeam,
+            carrierPos,
+            carrierId,
+            userPos: { x: this.player.x, y: this.player.y },
+          },
         );
       } else if (this.rules.phase !== 'set_piece') {
         for (const actor of this.fieldActors) {
