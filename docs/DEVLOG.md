@@ -4,6 +4,15 @@ Registro cronológico das decisões, entregas e aprendizados da nossa dupla indi
 
 ---
 
+## [2026-12-09] — Sprint 2.7 (M3): Pacote Completo de Animações 3D→2D (Blender 5.3 + Mixamo Soccer Pack)
+### Entregas Realizadas
+- **Atlas Expandido de Atletas de Linha (`tools/blender/render_sprites.py`, `public/assets/sprites/athlete_shading.png`, `athlete_mask.png`, `manifest.json` v2):** Migrado para rig unificado `Y Bot.fbx` + `attach_fbx_action` (compatível com Action Slots do Blender 5.3, `orthoScale = 2.75`), expandindo de 3 ações (11 colunas) para **12 ações em 8 direções (44 colunas = 352 poses)**: `idle` (4f vivo), `jog` (6f), `run` (6f), `jockey` (4f lateral defensivo), `kick` (3f), `pass` (3f), `receive` (3f primeiro toque), `header` (4f cabeceio), `tackle_stand` (3f bote em pé), `tackle_slide` (4f carrinho deslizante), `throw_in` (3f lateral com as mãos) e `gk_ready` (1f).
+- **Atlas Expandido do Goleiro (`tools/blender/render_goalkeeper.py`, `public/assets/sprites/gk_shading.png`, `gk_mask.png`, `gk_manifest.json` v2):** Expandido de 5 ações (26 colunas) para **10 ações em `S` e `N` (44 colunas = 88 poses)** na mesma câmera ortográfica (`3.15m`): `idle` (4f), `sidestep_right/left` (6f), `dive_right/left` (5f), **`run_forward`** (4f saída *sweeper* correndo de frente), **`catch`** (4f encaixe), **`smother`** (4f abafa corporal 1v1), **`throw`** (3f arremesso com a mão) e **`drop_kick`** (3f chutão/tiro de meta).
+- **Inspeção Visual & Máquina de Estados (`src/engine/renderer/animator.ts`, `src/engine/ai/goalkeeper.ts`, `src/engine/renderer/arenaRenderer.ts`, `src/engine/renderer/characterSprites.ts`, `src/engine/match/player.ts`, `src/engine/ai/formations.ts`, `src/engine/ai/teammateAi.ts`, `src/engine/ai/opponentAi.ts`, `src/engine/match/setPieces.ts`):** Todos os 4 PNGs inspecionados visualmente (enquadramento, 8 direções e máscara RGB limpa); `resolvePlayerAnim` e `resolveGoalkeeperAnim` agora dirigem todas as novas ações com prioridade limpa, `kickAnimKind` (`shot`/`pass`/`throw_in`) e `triggerGoalkeeperActionAnim` (`catch`/`smother`/`throw`/`drop_kick`).
+- **Testes:** Cobertura expandida em `tests/physics/animator.test.ts`, `tests/physics/spriteAtlas.test.ts` e `tests/match/goalkeeperAi.test.ts` (`95/95` passando) + `tsc -b && vite build` limpo.
+
+---
+
 ## [2026-12-09] — Sprint 2.7 (M2): Locomoção Atlética Unificada, Condução Física IA, Finta, Proteção, Carrinho & Câmera Look-Ahead
 ### Entregas Realizadas
 - **Locomoção Atlética & Condução Física nos 22 Atletas (`src/engine/physics/locomotion.ts`, `src/engine/ai/formations.ts`, `src/engine/ai/teammateAi.ts`, `src/engine/ai/opponentAi.ts`):** Eliminada a bola-ímã da IA — todos os 22 atletas agora compartilham condução por toques físicos, primeiro toque amortecido (`applyActorFirstTouch`), inércia angular suave, gestão real de stamina, postura `jockey` e marchas semânticas (`idle`/`jog`/`run`/`sprint`/`jockey`/`slide`). Velocidades da IA rebalanceadas (`6.6–7.3 m/s` base, `7.9–8.7 m/s` sprint) frente ao usuário (`6.7`/`8.9 m/s`) para duelos 1v1 justos.

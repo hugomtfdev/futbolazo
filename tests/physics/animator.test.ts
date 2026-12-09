@@ -28,4 +28,41 @@ describe('8-direction character animator', () => {
     expect(kickImpact).toEqual({ action: 'kick', frame: 1 });
     expect(kickFollow).toEqual({ action: 'kick', frame: 2 });
   });
+
+  it('resolves all M3 field actions: header, slide/stand tackle, pass, throw_in, receive, jockey, jog, and animated idle', () => {
+    expect(resolvePlayerAnim(2, 0, 0, { headerJumpTimer: 0.3 })).toEqual({
+      action: 'header',
+      frame: 0,
+    });
+    expect(
+      resolvePlayerAnim(8, 0, 0, { tackleTimer: 0.25, tackleKind: 'slide' }),
+    ).toEqual({
+      action: 'tackle_slide',
+      frame: 1,
+    });
+    expect(
+      resolvePlayerAnim(6, 0, 0, { tackleTimer: 0.18, tackleKind: 'stand' }),
+    ).toEqual({
+      action: 'tackle_stand',
+      frame: 0,
+    });
+    expect(
+      resolvePlayerAnim(2, 0, 0.15, { kickAnimKind: 'throw_in' }),
+    ).toEqual({
+      action: 'throw_in',
+      frame: 1,
+    });
+    expect(resolvePlayerAnim(4, 0, 0.2, { kickAnimKind: 'pass' })).toEqual({
+      action: 'pass',
+      frame: 0,
+    });
+    expect(resolvePlayerAnim(3, 0, 0, { firstTouchTimer: 0.15 })).toEqual({
+      action: 'receive',
+      frame: 0,
+    });
+    expect(resolvePlayerAnim(3, 2, 0, { gait: 'jockey' }).action).toBe('jockey');
+    expect(resolvePlayerAnim(3.2, 2, 0, { gait: 'jog' }).action).toBe('jog');
+    expect(resolvePlayerAnim(0, 0, 0, { time: 1.0 }).action).toBe('idle');
+    expect(resolvePlayerAnim(0, 0, 0, { time: 1.0 }).frame).toBeGreaterThan(0);
+  });
 });

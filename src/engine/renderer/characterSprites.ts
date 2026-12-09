@@ -498,12 +498,28 @@ export function getCharacterSprite(
   action: AnimAction,
   frame: number,
 ): HTMLCanvasElement {
-  const safeFrame = action === 'run' ? frame % 6 : action === 'kick' ? frame % 3 : 0;
-  const key = `char:${palette.id}:${dir}:${action}:${safeFrame}`;
+  const fallbackAction: AnimAction =
+    action === 'jog' || action === 'jockey'
+      ? 'run'
+      : action === 'pass' ||
+          action === 'receive' ||
+          action === 'header' ||
+          action === 'tackle_stand' ||
+          action === 'tackle_slide' ||
+          action === 'throw_in'
+        ? 'kick'
+        : action;
+  const safeFrame =
+    fallbackAction === 'run'
+      ? frame % 6
+      : fallbackAction === 'kick'
+        ? frame % 3
+        : 0;
+  const key = `char:${palette.id}:${dir}:${fallbackAction}:${safeFrame}`;
   const cached = spriteCache.get(key);
   if (cached) return cached;
 
-  const cell = bakeCharacterCell(palette, dir, action, safeFrame);
+  const cell = bakeCharacterCell(palette, dir, fallbackAction, safeFrame);
   spriteCache.set(key, cell);
   return cell;
 }

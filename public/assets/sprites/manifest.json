@@ -1,8 +1,9 @@
 {
-  "version": 1,
+  "version": 2,
   "athlete": {
     "cellWidth": 96,
     "cellHeight": 112,
+    "orthoScale": 2.75,
     "directions": [
       "E",
       "SE",
@@ -16,18 +17,50 @@
     "actions": {
       "idle": {
         "startCol": 0,
-        "frames": 1
+        "frames": 4
       },
-      "run": {
-        "startCol": 1,
+      "jog": {
+        "startCol": 4,
         "frames": 6
       },
+      "run": {
+        "startCol": 10,
+        "frames": 6
+      },
+      "jockey": {
+        "startCol": 16,
+        "frames": 4
+      },
       "kick": {
-        "startCol": 7,
+        "startCol": 20,
+        "frames": 3
+      },
+      "pass": {
+        "startCol": 23,
+        "frames": 3
+      },
+      "receive": {
+        "startCol": 26,
+        "frames": 3
+      },
+      "header": {
+        "startCol": 29,
+        "frames": 4
+      },
+      "tackle_stand": {
+        "startCol": 33,
+        "frames": 3
+      },
+      "tackle_slide": {
+        "startCol": 36,
+        "frames": 4
+      },
+      "throw_in": {
+        "startCol": 40,
         "frames": 3
       },
       "gk_ready": {
-        "startCol": 10,
+        "startCol": 43,
         "frames": 1
       }
     }

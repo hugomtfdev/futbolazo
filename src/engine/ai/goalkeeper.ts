@@ -11,7 +11,14 @@ export type GoalkeeperAnimAction =
   | 'sidestep_right'
   | 'sidestep_left'
   | 'dive_right'
-  | 'dive_left';
+  | 'dive_left'
+  | 'run_forward'
+  | 'catch'
+  | 'smother'
+  | 'throw'
+  | 'drop_kick';
+
+export type GoalkeeperSpecialAnim = 'none' | 'catch' | 'smother' | 'throw' | 'drop_kick';
 
 export interface GoalkeeperState {
   side: 'top' | 'bottom';
@@ -36,6 +43,10 @@ export interface GoalkeeperState {
   /** Estado de locomoção com histerese para evitar tremulação/fantasma */
   moveAnimState: 'idle' | 'sidestep_right' | 'sidestep_left';
   animPhase: number;
+  /** M3: animação especial pontual (encaixe, abafa, arremesso ou chutão) */
+  actionAnim: GoalkeeperSpecialAnim;
+  actionAnimTimer: number;
+  actionAnimDuration: number;
 }
 
 export interface WallDummy {
@@ -83,9 +94,9 @@ export const GK_CONSTANTS = {
   MIN_Y: 1.1,
   MAX_Y: 5.4,
   SWEEPER_MAX_Y: 14.2,
-  MOVE_SPEED: 7.5,
-  SWEEPER_SPEED: 8.1,
-  DIVE_SPEED: 9.8,
+  MOVE_SPEED: 6.3,
+  SWEEPER_SPEED: 6.9,
+  DIVE_SPEED: 8.8,
   DIVE_DURATION: 0.58,
   BASE_REACH: 0.86,
   DIVE_REACH: 1.38,
@@ -125,11 +136,24 @@ export function createGoalkeeper(side: 'top' | 'bottom' = 'top'): GoalkeeperStat
     sweeperActive: false,
     moveAnimState: 'idle',
     animPhase: 0,
+    actionAnim: 'none',
+    actionAnimTimer: 0,
+    actionAnimDuration: 0.36,
   };
 }
 
+export function triggerGoalkeeperActionAnim(
+  gk: GoalkeeperState,
+  anim: GoalkeeperSpecialAnim,
+  duration = 0.36,
+): void {
+  gk.actionAnim = anim;
+  gk.actionAnimTimer = duration;
+  gk.actionAnimDuration = duration;
+}
+
 /**
- * Resolve ação e frame atual do goleiro (5 frames de mergulho, 6 de sidestep, 4 de idle).
+ * Resolve ação e frame atual do goleiro (M3: 10 ações no mesmo spritesheet 3.15m).
  */
 export function resolveGoalkeeperAnim(gk: GoalkeeperState): {
   action: GoalkeeperAnimAction;
@@ -142,6 +166,26 @@ export function resolveGoalkeeperAnim(gk: GoalkeeperState): {
     return {
       action: gk.diveDirX >= 0 ? 'dive_right' : 'dive_left',
       frame,
+    };
+  }
+
+  if (gk.actionAnim !== 'none' && gk.actionAnimTimer > 0) {
+    const totalFrames =
+      gk.actionAnim === 'throw' || gk.actionAnim === 'drop_kick' ? 3 : 4;
+    const duration = Math.max(0.01, gk.actionAnimDuration);
+    const progress = 1 - Math.max(0, Math.min(1, gk.actionAnimTimer / duration));
+    const frame = Math.min(totalFrames - 1, Math.floor(progress * totalFrames));
+    return {
+      action: gk.actionAnim,
+      frame,
+    };
+  }
+
+  const speed = Math.hypot(gk.vx, gk.vy);
+  if (gk.sweeperActive && speed > 1.2 && Math.abs(gk.vy) >= Math.abs(gk.vx) * 0.85) {
+    return {
+      action: 'run_forward',
+      frame: Math.floor(gk.animPhase * 0.9) % 4,
     };
   }
 
@@ -371,6 +415,7 @@ function executeGoalkeeperDistribution(
       gk.holdTimer = 0;
       gk.saveCooldown = 0.45;
       gk.facing = Math.atan2(dir.y, dir.x);
+      triggerGoalkeeperActionAnim(gk, userDist > 22 ? 'drop_kick' : 'throw', 0.36);
       return clamp(speed / 28, 0.45, 0.92);
     }
   }
@@ -434,6 +479,7 @@ function executeGoalkeeperDistribution(
   gk.holdTimer = 0;
   gk.saveCooldown = 0.45;
   gk.facing = Math.atan2(dir.y, dir.x);
+  triggerGoalkeeperActionAnim(gk, isLong ? 'drop_kick' : 'throw', isLong ? 0.38 : 0.34);
   return clamp(speed / 28, 0.45, 0.92);
 }
 
@@ -543,6 +589,12 @@ export function stepGoalkeeper(
 
   if (gk.saveCooldown > 0) {
     gk.saveCooldown = Math.max(0, gk.saveCooldown - dt);
+  }
+  if (gk.actionAnimTimer > 0) {
+    gk.actionAnimTimer = Math.max(0, gk.actionAnimTimer - dt);
+    if (gk.actionAnimTimer <= 0) {
+      gk.actionAnim = 'none';
+    }
   }
 
   const isTop = gk.side === 'top';
@@ -768,6 +820,7 @@ export function stepGoalkeeper(
 
       if (canCatchCleanly) {
         // Encaixe seguro: goleiro segura a bola para reposição viva!
+        const wasSweeper = gk.sweeperActive;
         gk.hasBall = true;
         gk.holdTimer = 0;
         gk.diving = false;
@@ -776,6 +829,7 @@ export function stepGoalkeeper(
         gk.vx = 0;
         gk.vy = 0;
         gk.reach = GK_CONSTANTS.BASE_REACH;
+        triggerGoalkeeperActionAnim(gk, wasSweeper ? 'smother' : 'catch', 0.36);
         ball.vx = 0;
         ball.vy = 0;
         ball.vz = 0;

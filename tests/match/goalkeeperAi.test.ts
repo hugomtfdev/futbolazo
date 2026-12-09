@@ -7,7 +7,9 @@ import {
   enforceGoalkeeperPossessionBubble,
   GK_CONSTANTS,
   predictBallAtLine,
+  resolveGoalkeeperAnim,
   stepGoalkeeper,
+  triggerGoalkeeperActionAnim,
 } from '@/engine/ai/goalkeeper';
 import { createPlayer, stepPlayer } from '@/engine/match/player';
 
@@ -243,5 +245,25 @@ describe('goalkeeper AI 2.0 (Sprint 2.6 — G4)', () => {
     enforceGoalkeeperPossessionBubble(gk, attacker);
     const dist = Math.hypot(attacker.x - gk.x, attacker.y - gk.y);
     expect(dist).toBeGreaterThanOrEqual(GK_CONSTANTS.POSSESSION_BUBBLE_RADIUS - 0.01);
+  });
+
+  it('resolves M3 goalkeeper animations: run_forward on sweeper rush, catch, smother, throw, and drop_kick', () => {
+    const gk = createGoalkeeper('top');
+    gk.sweeperActive = true;
+    gk.vx = 0.2;
+    gk.vy = 5.4;
+    expect(resolveGoalkeeperAnim(gk).action).toBe('run_forward');
+
+    triggerGoalkeeperActionAnim(gk, 'catch', 0.36);
+    expect(resolveGoalkeeperAnim(gk).action).toBe('catch');
+
+    triggerGoalkeeperActionAnim(gk, 'smother', 0.36);
+    expect(resolveGoalkeeperAnim(gk).action).toBe('smother');
+
+    triggerGoalkeeperActionAnim(gk, 'throw', 0.34);
+    expect(resolveGoalkeeperAnim(gk).action).toBe('throw');
+
+    triggerGoalkeeperActionAnim(gk, 'drop_kick', 0.38);
+    expect(resolveGoalkeeperAnim(gk).action).toBe('drop_kick');
   });
 });

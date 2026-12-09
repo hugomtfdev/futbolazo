@@ -32,12 +32,12 @@ describe('M2 — Locomoção Atlética, Condução Física IA, Finta, Proteção
     stepActorLocomotion(defender, { x: 34, y: 60 }, 1 / 60, { sprint: true });
     expect(Math.abs(defender.facing - Math.PI / 2)).toBeGreaterThan(1.0);
 
-    // 2. Sprint prolongado consome stamina e alcança velocidade competitiva (> 7.5 m/s)
+    // 2. Sprint prolongado consome stamina e alcança velocidade de sprint acima da corrida base
     for (let i = 0; i < 60; i++) {
       stepActorLocomotion(defender, { x: 34, y: 90 }, 1 / 60, { sprint: true });
     }
     expect(defender.stamina).toBeLessThan(95);
-    expect(Math.hypot(defender.vx, defender.vy)).toBeGreaterThan(7.2);
+    expect(Math.hypot(defender.vx, defender.vy)).toBeGreaterThan(defender.maxSpeed * 1.15);
     expect(defender.gait).toBe('sprint');
 
     // 3. Postura Jockey mantém o corpo voltado para o portador enquanto desloca lateralmente

@@ -92,6 +92,7 @@ export interface PlayerState {
   isShielding: boolean;
   kickCooldown: number;
   kickAnimTimer: number;
+  kickAnimKind: 'shot' | 'pass' | 'throw_in';
   chargeTime: number; // segundos segurando o chute (0..MAX_CHARGE_TIME)
   isCharging: boolean;
   /** Carregamento progressivo do passe */
@@ -123,12 +124,12 @@ export interface PlayerState {
 
 export const PLAYER_CONSTANTS = {
   RADIUS: 0.48,
-  BASE_SPEED: 6.7, // m/s (corrida controlada — equilibrada com a IA M2)
-  SPRINT_SPEED: 8.9, // m/s (arrancada explosiva)
-  SHIELD_SPEED: 4.3, // m/s (proteção de corpo firme com a bola)
+  BASE_SPEED: 5.5, // m/s (corrida controlada — ritmo arcade cadenciado)
+  SPRINT_SPEED: 7.4, // m/s (arrancada explosiva)
+  SHIELD_SPEED: 3.6, // m/s (proteção de corpo firme com a bola)
   DRIBBLE_SPEED_FACTOR: 0.92,
-  ACCELERATION: 27,
-  DECELERATION: 21,
+  ACCELERATION: 21,
+  DECELERATION: 17,
   TURN_RATE_FREE: 18.0, // rad/s sem bola
   TURN_RATE_DRIBBLE: 13.0, // rad/s conduzindo
   TURN_RATE_SPRINT_DRIBBLE: 9.6, // rad/s conduzindo em sprint
@@ -155,18 +156,18 @@ export const PLAYER_CONSTANTS = {
   MIN_PASS_SPEED: 13.0,
   MAX_PASS_SPEED: 27.5,
   PASS_SPEED: 18.5,
-  KNOCK_ON_BALL_SPEED: 11.2,
+  KNOCK_ON_BALL_SPEED: 10.2,
   KNOCK_ON_STAMINA_COST: 10,
   KNOCK_ON_COOLDOWN: 0.55,
   FEINT_DURATION: 0.32,
   FEINT_COOLDOWN: 0.52,
   FEINT_STAMINA_COST: 8,
-  FEINT_BURST_SPEED: 8.6,
-  TACKLE_LUNGE_SPEED: 11.0,
+  FEINT_BURST_SPEED: 7.2,
+  TACKLE_LUNGE_SPEED: 9.4,
   TACKLE_DURATION: 0.22,
   TACKLE_COOLDOWN: 0.5,
   TACKLE_STAMINA_COST: 9,
-  SLIDE_TACKLE_SPEED: 12.6,
+  SLIDE_TACKLE_SPEED: 10.8,
   SLIDE_TACKLE_DURATION: 0.38,
   SLIDE_TACKLE_RECOVER: 0.22,
   SLIDE_TACKLE_COOLDOWN: 0.85,
@@ -189,6 +190,7 @@ export function createPlayer(x = PITCH.centerX, y = PITCH.centerY): PlayerState 
     isShielding: false,
     kickCooldown: 0,
     kickAnimTimer: 0,
+    kickAnimKind: 'shot',
     chargeTime: 0,
     isCharging: false,
     passChargeTime: 0,
@@ -1024,6 +1026,7 @@ export function stepPlayer(
       player.firstTouchTimer = 0;
       player.kickCooldown = 0.24;
       player.kickAnimTimer = 0.28;
+      player.kickAnimKind = 'shot';
       player.facing = Math.atan2(params.direction.y, params.direction.x);
       kicked = true;
       kickKind = 'shot';
@@ -1040,6 +1043,7 @@ export function stepPlayer(
       player.firstTouchTimer = 0;
       player.kickCooldown = 0.24;
       player.kickAnimTimer = 0.26;
+      player.kickAnimKind = 'pass';
       player.facing = Math.atan2(params.direction.y, params.direction.x);
       kicked = true;
       kickKind = 'lob_pass';
@@ -1056,7 +1060,8 @@ export function stepPlayer(
       player.hasBall = false;
       player.firstTouchTimer = 0;
       player.kickCooldown = 0.22;
-      player.kickAnimTimer = 0.22;
+      player.kickAnimTimer = 0.24;
+      player.kickAnimKind = 'pass';
       player.facing = Math.atan2(params.direction.y, params.direction.x);
       kicked = true;
       kickKind = 'pass';

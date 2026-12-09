@@ -211,7 +211,7 @@ export function renderArena(
       const actorKit = actor.team === 'home' ? homeKit : awayKit;
       items.push({
         sortY: actor.y,
-        draw: () => drawMatchFieldActor(ctx, actor, actorKit),
+        draw: () => drawMatchFieldActor(ctx, actor, actorKit, state.time),
       });
     }
   }
@@ -231,7 +231,7 @@ export function renderArena(
 
   items.push({
     sortY: state.player.y,
-    draw: () => drawPlayer(ctx, state.player, homeKit),
+    draw: () => drawPlayer(ctx, state.player, homeKit, state.time),
   });
 
   if (!ballOverGoalRoof) {
@@ -544,8 +544,9 @@ function drawAthleteSprite(
 ): void {
   const atlasSlice = getAtlasAthleteSlice(palette, dir, action, frame);
   if (atlasSlice) {
-    const drawW = 2.38 * scale;
-    const drawH = 2.78 * scale;
+    // Escala calibrada para orthoScale = 2.75m (mantém estatura ~1.80m real em campo com folga para carrinho/cabeceio)
+    const drawW = 2.56 * scale;
+    const drawH = 2.99 * scale;
     ctx.drawImage(
       atlasSlice.image,
       atlasSlice.sx,
@@ -553,7 +554,7 @@ function drawAthleteSprite(
       atlasSlice.sw,
       atlasSlice.sh,
       x - drawW / 2,
-      y - drawH * 0.72,
+      y - drawH * 0.71,
       drawW,
       drawH,
     );
@@ -605,6 +606,7 @@ function drawMatchFieldActor(
   ctx: CanvasRenderingContext2D,
   actor: MatchFieldActor,
   kit: KitPalette,
+  time = 0,
 ): void {
   if (actor.hasBall) {
     ctx.save();
@@ -625,6 +627,12 @@ function drawMatchFieldActor(
     speed,
     actor.stridePhase,
     actor.kickAnimTimer,
+    {
+      gait: actor.gait,
+      kickAnimKind: actor.kickAnimKind,
+      firstTouchTimer: actor.firstTouchTimer,
+      time: time + actor.jerseyNumber * 0.19,
+    },
   );
   drawAthleteSprite(ctx, kit, dir8, action, frame, actor.x, actor.y, 1.0);
 }
@@ -723,6 +731,7 @@ function drawPlayer(
   ctx: CanvasRenderingContext2D,
   player: PlayerState,
   kit: KitPalette = KIT_PLAYER_TRAINING,
+  time = 0,
 ): void {
   // Feedback diegético no chão: Proteção Corporal (C), Finta/Corte Seco e Bote em Pé vs Carrinho
   if (player.isShielding) {
@@ -797,6 +806,15 @@ function drawPlayer(
     speed,
     player.stridePhase,
     player.kickAnimTimer,
+    {
+      gait: player.gait,
+      kickAnimKind: player.kickAnimKind,
+      firstTouchTimer: player.firstTouchTimer,
+      headerJumpTimer: player.headerJumpTimer,
+      tackleTimer: player.tackleTimer,
+      tackleKind: player.tackleKind,
+      time,
+    },
   );
 
   drawAthleteSprite(ctx, kit, dir8, action, frame, player.x, player.y - jumpLiftY, 1.0);

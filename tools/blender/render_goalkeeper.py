@@ -62,13 +62,18 @@ GK_DIRECTIONS: List[Tuple[str, float]] = [
     ("N", 180.0),
 ]
 
-# Sequência curada de frames reais inspecionados no Soccer Game Pack
+# Sequência curada M3 de ações do goleiro (44 frames x 2 direções S/N na mesma câmera 3.15m)
 GK_ACTIONS: List[Tuple[str, str, List[int]]] = [
     ("idle", "goalkeeper idle.fbx", [10, 45, 80, 115]),
     ("sidestep_right", "goalkeeper sidestep.fbx", [1, 4, 7, 10, 13, 15]),
     ("sidestep_left", "goalkeeper sidestep (2).fbx", [1, 4, 6, 9, 12, 14]),
     ("dive_right", "goalkeeper diving save.fbx", [23, 28, 33, 37, 43]),
     ("dive_left", "goalkeeper diving save (2).fbx", [22, 27, 31, 35, 41]),
+    ("run_forward", "jog forward.fbx", [2, 8, 14, 20]),
+    ("catch", "goalkeeper catch (2).fbx", [6, 12, 18, 24]),
+    ("smother", "goalkeeper body block.fbx", [18, 30, 44, 58]),
+    ("throw", "goalkeeper overhand throw.fbx", [26, 42, 56]),
+    ("drop_kick", "goalkeeper drop kick.fbx", [36, 54, 72]),
 ]
 
 
@@ -210,7 +215,7 @@ def main() -> None:
     save_numpy_png(mask_sheet, OUT_DIR / "gk_mask.png")
 
     gk_manifest = {
-        "version": 1,
+        "version": 2,
         "cellWidth": GK_CELL_W,
         "cellHeight": GK_CELL_H,
         "orthoScale": GK_ORTHO_SCALE,

@@ -42,8 +42,17 @@ describe('Blender 3D-to-2D athlete sprite atlas and RGB kit mask', () => {
     const manifest = rawManifest as unknown as SpriteAtlasManifest;
 
     expect(manifest.athlete.directions).toEqual(['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE']);
+    expect(manifest.athlete.actions.idle.frames).toBe(4);
+    expect(manifest.athlete.actions.jog.frames).toBe(6);
     expect(manifest.athlete.actions.run.frames).toBe(6);
+    expect(manifest.athlete.actions.jockey.frames).toBe(4);
     expect(manifest.athlete.actions.kick.frames).toBe(3);
+    expect(manifest.athlete.actions.pass.frames).toBe(3);
+    expect(manifest.athlete.actions.receive.frames).toBe(3);
+    expect(manifest.athlete.actions.header.frames).toBe(4);
+    expect(manifest.athlete.actions.tackle_stand.frames).toBe(3);
+    expect(manifest.athlete.actions.tackle_slide.frames).toBe(4);
+    expect(manifest.athlete.actions.throw_in.frames).toBe(3);
     expect(manifest.gkDive).not.toBeNull();
 
     const runNorthF2 = getAtlasCellRect(manifest, 'N', 'run', 2);
@@ -70,6 +79,11 @@ describe('Blender 3D-to-2D athlete sprite atlas and RGB kit mask', () => {
     expect(gkManifest.actions.sidestep_left.frames).toBe(6);
     expect(gkManifest.actions.dive_right.frames).toBe(5);
     expect(gkManifest.actions.dive_left.frames).toBe(5);
+    expect(gkManifest.actions.run_forward.frames).toBe(4);
+    expect(gkManifest.actions.catch.frames).toBe(4);
+    expect(gkManifest.actions.smother.frames).toBe(4);
+    expect(gkManifest.actions.throw.frames).toBe(3);
+    expect(gkManifest.actions.drop_kick.frames).toBe(3);
 
     const diveRightMid = getGoalkeeperAtlasCellRect(gkManifest, 'S', 'dive_right', 2);
     expect(diveRightMid).toEqual({

@@ -41,6 +41,7 @@ OUT_DIR = REPO_ROOT / "public" / "assets" / "sprites"
 # Resolução de cada célula do spritesheet (render supersampled para nitidez HD no campo)
 CELL_W = 96
 CELL_H = 112
+ATHLETE_ORTHO_SCALE = 2.75
 DIVE_W = 144
 DIVE_H = 96
 
@@ -57,13 +58,21 @@ DIRECTIONS: List[Tuple[str, float]] = [
     ("NE", 135.0),
 ]
 
-# Sequência de ações/colunas no sheet principal (total = 11 colunas x 8 linhas)
-# (nome_acao, arquivo_fbx, num_frames, janela_normalizada_da_animacao)
-ACTIONS_SPEC: List[Tuple[str, str, int, Tuple[float, float]]] = [
-    ("idle", "idle.fbx", 1, (0.05, 0.05)),
-    ("run", "run.fbx", 6, (0.0, 0.84)),
-    ("kick", "kick.fbx", 3, (0.23, 0.42)),
-    ("gk_ready", "gk_ready.fbx", 1, (0.14, 0.14)),
+# Sequência completa de ações M3 no sheet principal (44 colunas x 8 direções)
+# (nome_acao, arquivo_fbx, lista_de_frames_curados)
+ACTIONS_SPEC: List[Tuple[str, str, List[int]]] = [
+    ("idle", "offensive idle.fbx", [10, 90, 175, 255]),
+    ("jog", "jog forward.fbx", [1, 5, 9, 13, 17, 21]),
+    ("run", "run.fbx", [1, 4, 7, 10, 13, 17]),
+    ("jockey", "jog strafe left.fbx", [1, 6, 12, 17]),
+    ("kick", "kick.fbx", [12, 17, 21]),
+    ("pass", "kick soccerball.fbx", [4, 9, 14]),
+    ("receive", "receive soccerball.fbx", [25, 48, 72]),
+    ("header", "header soccerball.fbx", [14, 22, 30, 40]),
+    ("tackle_stand", "soccer tackle (2).fbx", [12, 22, 34]),
+    ("tackle_slide", "soccer tackle.fbx", [18, 28, 40, 54]),
+    ("throw_in", "throw in.fbx", [24, 42, 58]),
+    ("gk_ready", "gk_ready.fbx", [10]),
 ]
 
 # Cores puras da máscara de regiões (RGB 0..1)
@@ -438,8 +447,31 @@ def save_numpy_png(arr: np.ndarray, out_path: Path) -> None:
     bpy.data.images.remove(img)
 
 
+def attach_fbx_action(base_arm: bpy.types.Object, anim_fbx: Path) -> bpy.types.Action:
+    """Importa apenas a Action de um FBX Mixamo e anexa ao rig base (compatível Blender 5.x)."""
+    existing = set(bpy.context.scene.objects)
+    bpy.ops.import_scene.fbx(filepath=str(anim_fbx), automatic_bone_orientation=False)
+    new_objs = [o for o in bpy.context.scene.objects if o not in existing]
+    anim_arm = next((o for o in new_objs if o.type == "ARMATURE"), None)
+    if anim_arm is None or not anim_arm.animation_data or not anim_arm.animation_data.action:
+        raise RuntimeError(f"Animação não encontrada em: {anim_fbx}")
+
+    action = anim_arm.animation_data.action
+    if base_arm.animation_data is None:
+        base_arm.animation_data_create()
+    base_arm.animation_data.action = action
+    if hasattr(base_arm.animation_data, "action_slot") and getattr(action, "slots", None):
+        if len(action.slots) > 0:
+            base_arm.animation_data.action_slot = action.slots[0]
+
+    for obj in new_objs:
+        bpy.data.objects.remove(obj, do_unlink=True)
+
+    return action
+
+
 def build_main_spritesheets(tmp_dir: Path) -> Dict[str, object]:
-    total_cols = sum(spec[2] for spec in ACTIONS_SPEC)
+    total_cols = sum(len(spec[2]) for spec in ACTIONS_SPEC)
     total_rows = len(DIRECTIONS)
     sheet_w = total_cols * CELL_W
     sheet_h = total_rows * CELL_H
@@ -450,10 +482,21 @@ def build_main_spritesheets(tmp_dir: Path) -> Dict[str, object]:
     actions_manifest: Dict[str, Dict[str, int]] = {}
     col_cursor = 0
 
-    for action_name, filename, num_frames, (t_start, t_end) in ACTIONS_SPEC:
+    base_ybot = MIXAMO_DIR / "Y Bot.fbx"
+    if not base_ybot.exists():
+        raise FileNotFoundError(f"Modelo base obrigatório não encontrado: {base_ybot}")
+
+    clear_scene()
+    base_arm, meshes = import_mixamo_fbx(base_ybot)
+    shading_mat = create_shading_material()
+    mask_mats = create_mask_materials()
+    poly_zones_field = assign_football_zones(base_arm, meshes, mask_mats, is_gk=False)
+    poly_zones_gk = assign_football_zones(base_arm, meshes, mask_mats, is_gk=True)
+    setup_camera_and_lights(ortho_scale=ATHLETE_ORTHO_SCALE, center_z=0.90)
+
+    for action_name, filename, frames in ACTIONS_SPEC:
         fbx_path = MIXAMO_DIR / filename
         if not fbx_path.exists():
-            # Fallback amigável: se gk_ready.fbx não existir, reutiliza idle.fbx com luvas
             if action_name == "gk_ready" and (MIXAMO_DIR / "idle.fbx").exists():
                 fbx_path = MIXAMO_DIR / "idle.fbx"
             else:
@@ -461,22 +504,9 @@ def build_main_spritesheets(tmp_dir: Path) -> Dict[str, object]:
                     f"Arquivo FBX obrigatório não encontrado: {fbx_path}"
                 )
 
-        is_gk = action_name == "gk_ready"
-        clear_scene()
-        armature, meshes = import_mixamo_fbx(fbx_path)
-        shading_mat = create_shading_material()
-        mask_mats = create_mask_materials()
-        poly_zones = assign_football_zones(armature, meshes, mask_mats, is_gk=is_gk)
-        setup_camera_and_lights(ortho_scale=2.55, center_z=0.92)
-
-        f_start, f_end = get_action_frame_range(armature)
-        if num_frames == 1:
-            frames = [int(round(f_start + (f_end - f_start) * t_start))]
-        else:
-            frames = [
-                int(round(f_start + (f_end - f_start) * (t_start + (t_end - t_start) * i / (num_frames - 1))))
-                for i in range(num_frames)
-            ]
+        poly_zones = poly_zones_gk if action_name == "gk_ready" else poly_zones_field
+        attach_fbx_action(base_arm, fbx_path)
+        num_frames = len(frames)
 
         actions_manifest[action_name] = {
             "startCol": col_cursor,
@@ -490,12 +520,12 @@ def build_main_spritesheets(tmp_dir: Path) -> Dict[str, object]:
             configure_render(CELL_W, CELL_H, mode)
 
             for row_idx, (dir_name, angle_deg) in enumerate(DIRECTIONS):
-                armature.rotation_mode = "XYZ"
-                armature.rotation_euler.z = math.radians(angle_deg)
+                base_arm.rotation_mode = "XYZ"
+                base_arm.rotation_euler.z = math.radians(angle_deg)
 
                 for f_idx, frame_num in enumerate(frames):
                     bpy.context.scene.frame_set(frame_num)
-                    center_armature_xy_on_hips(armature)
+                    center_armature_xy_on_hips(base_arm)
 
                     cell = render_to_numpy(
                         tmp_dir / f"{action_name}_{mode}_{dir_name}_{f_idx}.png",
@@ -517,6 +547,7 @@ def build_main_spritesheets(tmp_dir: Path) -> Dict[str, object]:
     return {
         "cellWidth": CELL_W,
         "cellHeight": CELL_H,
+        "orthoScale": ATHLETE_ORTHO_SCALE,
         "directions": [d[0] for d in DIRECTIONS],
         "actions": actions_manifest,
     }
@@ -573,7 +604,7 @@ def main() -> None:
         dive_meta = build_gk_dive_sheet(tmp_dir)
 
     manifest = {
-        "version": 1,
+        "version": 2,
         "athlete": main_meta,
         "gkDive": dive_meta,
         "maskLegend": {

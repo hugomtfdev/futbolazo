@@ -147,6 +147,7 @@ function executePass(
   carrier.holdBallTimer = 0;
   carrier.kickCooldown = 0.48;
   carrier.kickAnimTimer = 0.26;
+  carrier.kickAnimKind = 'pass';
   carrier.facing = Math.atan2(dir.y, dir.x);
   carrier.facingDir8 = angleToDir8Hysteresis(carrier.facing, carrier.facingDir8);
   return Math.min(1, speed / 26);
@@ -372,6 +373,7 @@ export function stepTeammateAi(
         carrier.holdBallTimer = 0;
         carrier.kickCooldown = 0.55;
         carrier.kickAnimTimer = 0.28;
+        carrier.kickAnimKind = 'shot';
         carrier.facing = Math.atan2(
           shotDecision.params.direction.y,
           shotDecision.params.direction.x,

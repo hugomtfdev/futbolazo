@@ -34,8 +34,8 @@ export interface ActorLocomotionOptions {
 }
 
 export const LOCOMOTION_CONSTANTS = {
-  ACCELERATION: 18.5,
-  DECELERATION: 15.0,
+  ACCELERATION: 15.0,
+  DECELERATION: 13.0,
   TURN_RATE_FREE: 13.8,
   TURN_RATE_DRIBBLE: 10.6,
   TURN_RATE_SPRINT: 8.6,

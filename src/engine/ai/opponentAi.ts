@@ -99,6 +99,7 @@ function executeAwayPass(
   carrier.holdBallTimer = 0;
   carrier.kickCooldown = 0.5;
   carrier.kickAnimTimer = 0.26;
+  carrier.kickAnimKind = 'pass';
   carrier.facing = Math.atan2(dir.y, dir.x);
   carrier.facingDir8 = angleToDir8Hysteresis(carrier.facing, carrier.facingDir8);
   return Math.min(1, speed / 26);
@@ -351,6 +352,7 @@ export function stepOpponentAi(
         awayCarrier.holdBallTimer = 0;
         awayCarrier.kickCooldown = 0.55;
         awayCarrier.kickAnimTimer = 0.28;
+        awayCarrier.kickAnimKind = 'shot';
         awayCarrier.facing = Math.atan2(
           shotDecision.params.direction.y,
           shotDecision.params.direction.x,

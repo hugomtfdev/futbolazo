@@ -2,7 +2,11 @@ import { PITCH } from '@/engine/match/pitch';
 import { type TeamSide } from '@/engine/match/matchRules';
 import { type PlayerState } from '@/engine/match/player';
 import { type MatchFieldActor } from '@/engine/ai/formations';
-import { GK_CONSTANTS, type GoalkeeperState } from '@/engine/ai/goalkeeper';
+import {
+  GK_CONSTANTS,
+  triggerGoalkeeperActionAnim,
+  type GoalkeeperState,
+} from '@/engine/ai/goalkeeper';
 import { computeLeadPassTarget } from '@/engine/ai/teammateAi';
 import { kickBall, type BallState } from '@/engine/physics/ball';
 import { distance, normalize, type Vec2 } from '@/engine/physics/vector2';
@@ -818,7 +822,8 @@ export function executeSetPieceDelivery(
 
     if (taker) {
       taker.kickCooldown = 0.7;
-      taker.kickAnimTimer = 0.28;
+      taker.kickAnimTimer = 0.3;
+      taker.kickAnimKind = 'throw_in';
       taker.facing = Math.atan2(dir.y, dir.x);
     }
     power = 0.42;
@@ -896,6 +901,7 @@ export function executeSetPieceDelivery(
     if (taker) {
       taker.kickCooldown = 0.72;
       taker.kickAnimTimer = 0.3;
+      taker.kickAnimKind = 'pass';
       taker.facing = Math.atan2(dir.y, dir.x);
     }
     power = 0.78;
@@ -950,6 +956,7 @@ export function executeSetPieceDelivery(
     const kickingGk = kickNorth ? homeGoalkeeper : awayGoalkeeper;
     kickingGk.saveCooldown = 0.5;
     kickingGk.facing = Math.atan2(dir.y, dir.x);
+    triggerGoalkeeperActionAnim(kickingGk, 'drop_kick', 0.38);
     power = 0.9;
   }
 

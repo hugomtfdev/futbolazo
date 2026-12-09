@@ -54,6 +54,7 @@ export interface MatchFieldActor {
   firstTouchTimer: number;
   kickCooldown: number;
   kickAnimTimer: number;
+  kickAnimKind: 'shot' | 'pass' | 'throw_in';
   holdBallTimer: number;
   tackleImmunityTimer: number;
 }
@@ -83,15 +84,15 @@ export const USER_STRIKER_KICKOFF: Vec2 = {
  * Time da casa ataca para o Norte (y = 0) e defende o Gol Sul (y = 105).
  */
 const HOME_OUTFIELD_SLOTS: readonly FormationSlot[] = [
-  { role: 'LB', line: 'def', jerseyNumber: 6, anchorX: 12, anchorY: 79, kickoffX: 12, kickoffY: 76, maxSpeed: 7.1, sprintSpeed: 8.5 },
-  { role: 'LCB', line: 'def', jerseyNumber: 3, anchorX: 26, anchorY: 83, kickoffX: 26, kickoffY: 79, maxSpeed: 6.7, sprintSpeed: 8.0 },
-  { role: 'RCB', line: 'def', jerseyNumber: 4, anchorX: 42, anchorY: 83, kickoffX: 42, kickoffY: 79, maxSpeed: 6.7, sprintSpeed: 8.0 },
-  { role: 'RB', line: 'def', jerseyNumber: 2, anchorX: 56, anchorY: 79, kickoffX: 56, kickoffY: 76, maxSpeed: 7.1, sprintSpeed: 8.5 },
-  { role: 'LM', line: 'mid', jerseyNumber: 11, anchorX: 11, anchorY: 59, kickoffX: 12, kickoffY: 62, maxSpeed: 7.3, sprintSpeed: 8.7 },
-  { role: 'LCM', line: 'mid', jerseyNumber: 5, anchorX: 26, anchorY: 63, kickoffX: 25, kickoffY: 64, maxSpeed: 6.9, sprintSpeed: 8.3 },
-  { role: 'RCM', line: 'mid', jerseyNumber: 8, anchorX: 42, anchorY: 63, kickoffX: 43, kickoffY: 64, maxSpeed: 6.9, sprintSpeed: 8.3 },
-  { role: 'RM', line: 'mid', jerseyNumber: 7, anchorX: 57, anchorY: 59, kickoffX: 56, kickoffY: 62, maxSpeed: 7.3, sprintSpeed: 8.7 },
-  { role: 'LS', line: 'fwd', jerseyNumber: 10, anchorX: 24, anchorY: 40, kickoffX: 24, kickoffY: 54.6, maxSpeed: 7.2, sprintSpeed: 8.6 },
+  { role: 'LB', line: 'def', jerseyNumber: 6, anchorX: 12, anchorY: 79, kickoffX: 12, kickoffY: 76, maxSpeed: 5.8, sprintSpeed: 7.1 },
+  { role: 'LCB', line: 'def', jerseyNumber: 3, anchorX: 26, anchorY: 83, kickoffX: 26, kickoffY: 79, maxSpeed: 5.4, sprintSpeed: 6.7 },
+  { role: 'RCB', line: 'def', jerseyNumber: 4, anchorX: 42, anchorY: 83, kickoffX: 42, kickoffY: 79, maxSpeed: 5.4, sprintSpeed: 6.7 },
+  { role: 'RB', line: 'def', jerseyNumber: 2, anchorX: 56, anchorY: 79, kickoffX: 56, kickoffY: 76, maxSpeed: 5.8, sprintSpeed: 7.1 },
+  { role: 'LM', line: 'mid', jerseyNumber: 11, anchorX: 11, anchorY: 59, kickoffX: 12, kickoffY: 62, maxSpeed: 5.9, sprintSpeed: 7.3 },
+  { role: 'LCM', line: 'mid', jerseyNumber: 5, anchorX: 26, anchorY: 63, kickoffX: 25, kickoffY: 64, maxSpeed: 5.6, sprintSpeed: 6.9 },
+  { role: 'RCM', line: 'mid', jerseyNumber: 8, anchorX: 42, anchorY: 63, kickoffX: 43, kickoffY: 64, maxSpeed: 5.6, sprintSpeed: 6.9 },
+  { role: 'RM', line: 'mid', jerseyNumber: 7, anchorX: 57, anchorY: 59, kickoffX: 56, kickoffY: 62, maxSpeed: 5.9, sprintSpeed: 7.3 },
+  { role: 'LS', line: 'fwd', jerseyNumber: 10, anchorX: 24, anchorY: 40, kickoffX: 24, kickoffY: 54.6, maxSpeed: 5.9, sprintSpeed: 7.2 },
 ];
 
 /**
@@ -100,16 +101,16 @@ const HOME_OUTFIELD_SLOTS: readonly FormationSlot[] = [
  * No kickoff todos ficam no campo Norte e fora do círculo central (raio 9.15m).
  */
 const AWAY_OUTFIELD_SLOTS: readonly FormationSlot[] = [
-  { role: 'RB', line: 'def', jerseyNumber: 2, anchorX: 12, anchorY: 26, kickoffX: 12, kickoffY: 29, maxSpeed: 7.0, sprintSpeed: 8.4 },
-  { role: 'RCB', line: 'def', jerseyNumber: 4, anchorX: 26, anchorY: 22, kickoffX: 26, kickoffY: 26, maxSpeed: 6.6, sprintSpeed: 7.9 },
-  { role: 'LCB', line: 'def', jerseyNumber: 3, anchorX: 42, anchorY: 22, kickoffX: 42, kickoffY: 26, maxSpeed: 6.6, sprintSpeed: 7.9 },
-  { role: 'LB', line: 'def', jerseyNumber: 6, anchorX: 56, anchorY: 26, kickoffX: 56, kickoffY: 29, maxSpeed: 7.0, sprintSpeed: 8.4 },
-  { role: 'RM', line: 'mid', jerseyNumber: 7, anchorX: 11, anchorY: 46, kickoffX: 12, kickoffY: 43, maxSpeed: 7.2, sprintSpeed: 8.6 },
-  { role: 'RCM', line: 'mid', jerseyNumber: 8, anchorX: 26, anchorY: 42, kickoffX: 25, kickoffY: 41, maxSpeed: 6.8, sprintSpeed: 8.2 },
-  { role: 'LCM', line: 'mid', jerseyNumber: 5, anchorX: 42, anchorY: 42, kickoffX: 43, kickoffY: 41, maxSpeed: 6.8, sprintSpeed: 8.2 },
-  { role: 'LM', line: 'mid', jerseyNumber: 11, anchorX: 57, anchorY: 46, kickoffX: 56, kickoffY: 43, maxSpeed: 7.2, sprintSpeed: 8.6 },
-  { role: 'LS', line: 'fwd', jerseyNumber: 10, anchorX: 24, anchorY: 65, kickoffX: 23.2, kickoffY: 46.2, maxSpeed: 7.1, sprintSpeed: 8.5 },
-  { role: 'RS', line: 'fwd', jerseyNumber: 9, anchorX: 44, anchorY: 65, kickoffX: 44.8, kickoffY: 46.2, maxSpeed: 7.1, sprintSpeed: 8.5 },
+  { role: 'RB', line: 'def', jerseyNumber: 2, anchorX: 12, anchorY: 26, kickoffX: 12, kickoffY: 29, maxSpeed: 5.7, sprintSpeed: 7.0 },
+  { role: 'RCB', line: 'def', jerseyNumber: 4, anchorX: 26, anchorY: 22, kickoffX: 26, kickoffY: 26, maxSpeed: 5.3, sprintSpeed: 6.6 },
+  { role: 'LCB', line: 'def', jerseyNumber: 3, anchorX: 42, anchorY: 22, kickoffX: 42, kickoffY: 26, maxSpeed: 5.3, sprintSpeed: 6.6 },
+  { role: 'LB', line: 'def', jerseyNumber: 6, anchorX: 56, anchorY: 26, kickoffX: 56, kickoffY: 29, maxSpeed: 5.7, sprintSpeed: 7.0 },
+  { role: 'RM', line: 'mid', jerseyNumber: 7, anchorX: 11, anchorY: 46, kickoffX: 12, kickoffY: 43, maxSpeed: 5.8, sprintSpeed: 7.2 },
+  { role: 'RCM', line: 'mid', jerseyNumber: 8, anchorX: 26, anchorY: 42, kickoffX: 25, kickoffY: 41, maxSpeed: 5.5, sprintSpeed: 6.8 },
+  { role: 'LCM', line: 'mid', jerseyNumber: 5, anchorX: 42, anchorY: 42, kickoffX: 43, kickoffY: 41, maxSpeed: 5.5, sprintSpeed: 6.8 },
+  { role: 'LM', line: 'mid', jerseyNumber: 11, anchorX: 57, anchorY: 46, kickoffX: 56, kickoffY: 43, maxSpeed: 5.8, sprintSpeed: 7.2 },
+  { role: 'LS', line: 'fwd', jerseyNumber: 10, anchorX: 24, anchorY: 65, kickoffX: 23.2, kickoffY: 46.2, maxSpeed: 5.8, sprintSpeed: 7.1 },
+  { role: 'RS', line: 'fwd', jerseyNumber: 9, anchorX: 44, anchorY: 65, kickoffX: 44.8, kickoffY: 46.2, maxSpeed: 5.8, sprintSpeed: 7.1 },
 ];
 
 function createActorFromSlot(team: TeamSide, slot: FormationSlot): MatchFieldActor {
@@ -140,6 +141,7 @@ function createActorFromSlot(team: TeamSide, slot: FormationSlot): MatchFieldAct
     firstTouchTimer: 0,
     kickCooldown: 0,
     kickAnimTimer: 0,
+    kickAnimKind: 'shot',
     holdBallTimer: 0,
     tackleImmunityTimer: 0,
   };
@@ -153,8 +155,8 @@ const HOME_STRIKER_SLOT: FormationSlot = {
   anchorY: 40,
   kickoffX: USER_STRIKER_KICKOFF.x,
   kickoffY: USER_STRIKER_KICKOFF.y,
-  maxSpeed: 7.2,
-  sprintSpeed: 8.6,
+  maxSpeed: 5.9,
+  sprintSpeed: 7.2,
 };
 
 /**
@@ -188,6 +190,7 @@ export function resetActorsToKickoff(actors: MatchFieldActor[]): void {
     actor.firstTouchTimer = 0;
     actor.kickCooldown = 0;
     actor.kickAnimTimer = 0;
+    actor.kickAnimKind = 'shot';
     actor.holdBallTimer = 0;
     actor.tackleImmunityTimer = 0;
   }
