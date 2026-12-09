@@ -620,6 +620,12 @@ function drawMatchFieldActor(
     ctx.stroke();
     ctx.restore();
   }
+  let jumpLiftY = 0;
+  if (actor.headerJumpTimer > 0) {
+    const progress = 1 - Math.max(0, Math.min(1, actor.headerJumpTimer / 0.34));
+    const jumpZ = Math.sin(progress * Math.PI) * 0.92;
+    jumpLiftY = jumpZ * PROJECTION_25D.Z_LIFT;
+  }
   drawCastShadow(ctx, actor.x, actor.y, 0.46, 0.27, 1.72);
   const speed = Math.hypot(actor.vx, actor.vy);
   const dir8 = actor.facingDir8 ?? angleToDir8(actor.facing);
@@ -631,10 +637,11 @@ function drawMatchFieldActor(
       gait: actor.gait,
       kickAnimKind: actor.kickAnimKind,
       firstTouchTimer: actor.firstTouchTimer,
+      headerJumpTimer: actor.headerJumpTimer,
       time: time + actor.jerseyNumber * 0.19,
     },
   );
-  drawAthleteSprite(ctx, kit, dir8, action, frame, actor.x, actor.y, 1.0);
+  drawAthleteSprite(ctx, kit, dir8, action, frame, actor.x, actor.y - jumpLiftY, 1.0);
 }
 
 function mapGoalkeeperActionForFacing(
@@ -1126,6 +1133,8 @@ function getIntentColor(intent: ActorDebugIntent): string {
   switch (intent) {
     case 'CARRY':
       return '#facc15';
+    case 'RECEIVER':
+      return '#22d3ee';
     case 'CHASE':
       return '#fb923c';
     case 'PRESS':
@@ -1133,6 +1142,8 @@ function getIntentColor(intent: ActorDebugIntent): string {
     case 'TACKLE':
       return '#ef4444';
     case 'COVER':
+    case 'LANE_CUT':
+    case 'MAN_MARK':
       return '#38bdf8';
     case 'RUN_BOX':
     case 'RUN_DEEP':

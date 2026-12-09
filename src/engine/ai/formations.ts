@@ -55,6 +55,7 @@ export interface MatchFieldActor {
   kickCooldown: number;
   kickAnimTimer: number;
   kickAnimKind: 'shot' | 'pass' | 'throw_in';
+  headerJumpTimer: number;
   holdBallTimer: number;
   tackleImmunityTimer: number;
 }
@@ -142,6 +143,7 @@ function createActorFromSlot(team: TeamSide, slot: FormationSlot): MatchFieldAct
     kickCooldown: 0,
     kickAnimTimer: 0,
     kickAnimKind: 'shot',
+    headerJumpTimer: 0,
     holdBallTimer: 0,
     tackleImmunityTimer: 0,
   };
@@ -191,6 +193,7 @@ export function resetActorsToKickoff(actors: MatchFieldActor[]): void {
     actor.kickCooldown = 0;
     actor.kickAnimTimer = 0;
     actor.kickAnimKind = 'shot';
+    actor.headerJumpTimer = 0;
     actor.holdBallTimer = 0;
     actor.tackleImmunityTimer = 0;
   }

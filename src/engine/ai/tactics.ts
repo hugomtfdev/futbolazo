@@ -266,23 +266,23 @@ export function computeSmartShotDecision(
   let topspin: number;
 
   if (useChip) {
-    speed = clamp(18.5 + shotDist * 0.22, 19.5, 22.8);
+    speed = clamp(18.5 + shotDist * 0.22, 19.5, 23.2);
     loft = 5.4;
     spin = 0;
     topspin = -0.45;
-  } else if (shotDist <= 14.5) {
-    // Curta distância: finalização rasteira e firme no canto aberto
-    speed = clamp(22.5 + (14.5 - shotDist) * 0.22, 22.5, 25.8);
+  } else if (shotDist <= 15.5) {
+    // Curta distância: finalização rasteira e potente no canto aberto (potência real da perna!)
+    speed = clamp(25.5 + (15.5 - shotDist) * 0.26, 25.5, 29.8);
     loft = 0.65;
     // Curva leve para dentro do gol
-    spin = isNorth ? (chooseLeft ? -0.18 : 0.18) : chooseLeft ? 0.18 : -0.18;
+    spin = isNorth ? (chooseLeft ? -0.22 : 0.22) : chooseLeft ? 0.22 : -0.22;
     topspin = 0.35;
   } else {
-    // Média distância: chute colocado com curva fechando no canto
-    speed = clamp(23.5 + (shotDist - 14) * 0.36, 23.8, 27.6);
-    loft = clamp(1.9 + (shotDist - 14) * 0.08, 1.9, 2.85);
-    spin = isNorth ? (chooseLeft ? -0.34 : 0.34) : chooseLeft ? 0.34 : -0.34;
-    topspin = 0.15;
+    // Média distância: chute colocado firme com curva fechando no canto
+    speed = clamp(26.2 + (shotDist - 15) * 0.38, 26.2, 31.2);
+    loft = clamp(1.75 + (shotDist - 15) * 0.08, 1.75, 2.75);
+    spin = isNorth ? (chooseLeft ? -0.38 : 0.38) : chooseLeft ? 0.38 : -0.38;
+    topspin = 0.18;
   }
 
   return {

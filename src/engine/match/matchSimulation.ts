@@ -27,17 +27,19 @@ import {
 import {
   createMatchFieldActors,
   resetActorsToKickoff,
-  stepFormationActors,
   USER_STRIKER_KICKOFF,
   type MatchFieldActor,
 } from '@/engine/ai/formations';
 import {
   createPassRequestState,
-  stepTeammateAi,
   triggerPassRequest,
   type PassRequestState,
 } from '@/engine/ai/teammateAi';
-import { stepOpponentAi } from '@/engine/ai/opponentAi';
+import {
+  DEFAULT_AI_PROFILE,
+  type AiTuningProfile,
+} from '@/engine/ai/aiProfile';
+import { MatchAiCoordinator } from '@/engine/ai/teamAi3';
 import {
   createMatchRulesState,
   enterSetPiecePhase,
@@ -81,6 +83,8 @@ export interface MatchSimulationOptions {
   seed?: number;
   /** Duração real de cada tempo em segundos (padrão 90s) */
   halfDurationSeconds?: number;
+  /** Perfil de pesos da IA 3.0 (M4/M6) */
+  aiProfile?: AiTuningProfile;
 }
 
 export interface MatchStepInput {
@@ -217,6 +221,7 @@ export class MatchSimulation {
   public awayGoalkeeper: GoalkeeperState;
   public homeGoalkeeper: GoalkeeperState;
   public fieldActors: MatchFieldActor[];
+  public ai: MatchAiCoordinator;
   public passRequest: PassRequestState;
   public lastTouchTeam: TeamSide | null = 'home';
   public lastTouchActor: MatchActorId | null = null;
@@ -241,6 +246,7 @@ export class MatchSimulation {
     this.awayGoalkeeper = createGoalkeeper('top');
     this.homeGoalkeeper = createGoalkeeper('bottom');
     this.fieldActors = createMatchFieldActors(this.aiOnly);
+    this.ai = new MatchAiCoordinator(options.aiProfile ?? DEFAULT_AI_PROFILE);
     this.passRequest = createPassRequestState();
     this.playerStats = createPlayerMatchStats();
 
@@ -326,6 +332,7 @@ export class MatchSimulation {
     }
 
     this.passRequest = createPassRequestState();
+    this.ai.reset();
     this.activeSetPiece = null;
     this.lastTouchTeam = this.rules.kickoffTeam;
     this.lastTouchActor = null;
@@ -345,6 +352,7 @@ export class MatchSimulation {
       lastTouchTeam: this.lastTouchTeam,
       activeSetPiece: this.activeSetPiece,
       aiOnly: this.aiOnly,
+      aiCoordinator: this.ai,
     });
   }
 
@@ -411,87 +419,42 @@ export class MatchSimulation {
     const wasUserCarrying = !this.aiOnly && this.player.hasBall;
     const gkInitiallyHasBall =
       this.awayGoalkeeper.hasBall || this.homeGoalkeeper.hasBall;
+    const gkBallTeam: TeamSide | null = this.homeGoalkeeper.hasBall
+      ? 'home'
+      : this.awayGoalkeeper.hasBall
+        ? 'away'
+        : null;
 
-    // 2. IA de companheiros + IA adversária (posse única coordenada, respeitando posse do goleiro)
-    const opponentInitiallyHasBall =
-      gkInitiallyHasBall ||
-      this.fieldActors.some((a) => a.team === 'away' && a.hasBall);
-
-    const hadHomeAiCarrier = this.fieldActors.some((a) => a.team === 'home' && a.hasBall);
-
-    const teammateResult = canControlPlayer
-      ? stepTeammateAi(
-          this.fieldActors,
-          this.player,
-          this.ball,
-          this.passRequest,
+    // 2. IA 3.0 Simétrica dos 21 Atletas (Percepção TTI + Space Map + Diretor Tático + Utility AI)
+    const runAiPhase = phase === 'playing' || phase === 'kickoff';
+    const aiResult = runAiPhase
+      ? this.ai.step({
+          actors: this.fieldActors,
+          player: this.player,
+          ball: this.ball,
+          passRequest: this.passRequest,
           dt,
-          opponentInitiallyHasBall,
-          { x: this.awayGoalkeeper.x, y: this.awayGoalkeeper.y },
-          this.aiOnly,
-        )
+          gkHasBall: gkBallTeam,
+          awayGoalkeeperPos: { x: this.awayGoalkeeper.x, y: this.awayGoalkeeper.y },
+          homeGoalkeeperPos: { x: this.homeGoalkeeper.x, y: this.homeGoalkeeper.y },
+          userTackleAttempt: !this.aiOnly && (input.tackleLunge || Boolean(input.slideTackle)),
+          aiOnly: this.aiOnly,
+          lastTouchTeam: this.lastTouchTeam,
+          holdKickoff: phase === 'kickoff',
+        })
       : {
-          activeActorIds: new Set<string>(),
+          carrierTeam: null,
           carrierId: null,
           kicked: false,
+          kickTeam: null,
           kickPower: 0,
           kickKind: null,
+          tackledBy: null,
+          interceptedBy: null,
           passToUser: false,
         };
 
-    if (teammateResult.carrierId !== null || teammateResult.kicked) {
-      if (!hadHomeAiCarrier && teammateResult.carrierId !== null && this.lastTouchTeam === 'away') {
-        events.push({
-          type: 'interception',
-          team: 'home',
-          x: this.ball.x,
-          y: this.ball.y,
-        });
-      }
-      if (this.pendingUserAction) {
-        if (this.pendingUserAction.kind === 'pass') {
-          this.recordStat('pass_completed', events);
-          this.userAssistWindow = { timer: 6.5 };
-        }
-        this.pendingUserAction = null;
-      }
-      this.lastTouchTeam = 'home';
-      this.lastTouchActor = 'home_ai';
-    }
-    if (teammateResult.kicked) {
-      events.push({
-        type: 'kick',
-        team: 'home',
-        actor: 'home_ai',
-        kind: teammateResult.kickKind === 'shot' ? 'shot' : 'pass',
-        power: teammateResult.kickPower,
-        x: this.ball.x,
-        y: this.ball.y,
-      });
-    }
-
-    const opponentResult =
-      canControlPlayer && !gkInitiallyHasBall
-        ? stepOpponentAi(
-            this.fieldActors,
-            this.player,
-            this.ball,
-            dt,
-            !this.aiOnly && input.tackleLunge,
-            { x: this.homeGoalkeeper.x, y: this.homeGoalkeeper.y },
-            this.aiOnly,
-          )
-        : {
-            activeActorIds: new Set<string>(),
-            carrierId: null,
-            kicked: false,
-            kickPower: 0,
-            kickKind: null,
-            tackledBy: null,
-            intercepted: false,
-          };
-
-    if (opponentResult.tackledBy === 'user') {
+    if (aiResult.tackledBy === 'user') {
       this.recordStat('tackle_won', events);
       this.userInterceptCooldown = 0.65;
       this.pendingUserAction = null;
@@ -504,7 +467,7 @@ export class MatchSimulation {
         x: this.ball.x,
         y: this.ball.y,
       });
-    } else if (opponentResult.tackledBy === 'home') {
+    } else if (aiResult.tackledBy === 'home') {
       this.pendingUserAction = null;
       this.userAssistWindow = null;
       this.lastTouchTeam = 'home';
@@ -515,7 +478,7 @@ export class MatchSimulation {
         x: this.ball.x,
         y: this.ball.y,
       });
-    } else if (opponentResult.tackledBy === 'away') {
+    } else if (aiResult.tackledBy === 'away') {
       if (wasUserCarrying && !this.player.hasBall) {
         this.recordStat('possession_lost', events);
       }
@@ -529,11 +492,40 @@ export class MatchSimulation {
         x: this.ball.x,
         y: this.ball.y,
       });
-    } else if (
-      opponentResult.intercepted ||
-      opponentResult.carrierId !== null ||
-      opponentResult.kicked
-    ) {
+    }
+
+    if (aiResult.interceptedBy !== null) {
+      if (aiResult.interceptedBy === 'away' && this.pendingUserAction) {
+        if (this.pendingUserAction.kind === 'pass') {
+          this.recordStat('pass_missed', events);
+        }
+        this.pendingUserAction = null;
+      }
+      if (aiResult.interceptedBy === 'away') {
+        this.userAssistWindow = null;
+      }
+      this.lastTouchTeam = aiResult.interceptedBy;
+      this.lastTouchActor =
+        aiResult.interceptedBy === 'home' ? 'home_ai' : 'away_ai';
+      events.push({
+        type: 'interception',
+        team: aiResult.interceptedBy,
+        x: this.ball.x,
+        y: this.ball.y,
+      });
+    }
+
+    if (aiResult.carrierTeam === 'home') {
+      if (this.pendingUserAction) {
+        if (this.pendingUserAction.kind === 'pass') {
+          this.recordStat('pass_completed', events);
+          this.userAssistWindow = { timer: 6.5 };
+        }
+        this.pendingUserAction = null;
+      }
+      this.lastTouchTeam = 'home';
+      this.lastTouchActor = 'home_ai';
+    } else if (aiResult.carrierTeam === 'away') {
       if (this.pendingUserAction) {
         if (this.pendingUserAction.kind === 'pass') {
           this.recordStat('pass_missed', events);
@@ -543,34 +535,30 @@ export class MatchSimulation {
       this.userAssistWindow = null;
       this.lastTouchTeam = 'away';
       this.lastTouchActor = 'away_ai';
-      if (opponentResult.intercepted) {
-        events.push({
-          type: 'interception',
-          team: 'away',
-          x: this.ball.x,
-          y: this.ball.y,
-        });
-      }
     }
 
-    if (opponentResult.kicked) {
+    if (aiResult.kicked && aiResult.kickTeam) {
+      this.lastTouchTeam = aiResult.kickTeam;
+      this.lastTouchActor =
+        aiResult.kickTeam === 'home' ? 'home_ai' : 'away_ai';
       events.push({
         type: 'kick',
-        team: 'away',
-        actor: 'away_ai',
-        kind: opponentResult.kickKind === 'shot' ? 'shot' : 'pass',
-        power: opponentResult.kickPower,
+        team: aiResult.kickTeam,
+        actor: aiResult.kickTeam === 'home' ? 'home_ai' : 'away_ai',
+        kind:
+          aiResult.kickKind === 'header'
+            ? 'header'
+            : aiResult.kickKind === 'shot'
+              ? 'shot'
+              : 'pass',
+        power: aiResult.kickPower,
         x: this.ball.x,
         y: this.ball.y,
       });
     }
 
-    // Recheca posse atual da IA após possíveis desarmes no mesmo passo
+    // Recheca posse atual da IA após possíveis desarmes/chutes no mesmo passo
     const aiHasBall = this.fieldActors.some((a) => a.hasBall);
-    const combinedActiveIds = new Set<string>([
-      ...teammateResult.activeActorIds,
-      ...opponentResult.activeActorIds,
-    ]);
 
     // 3. Controle do atleta do usuário (apenas no modo humano)
     if (!this.aiOnly) {
@@ -699,6 +687,24 @@ export class MatchSimulation {
           this.pendingUserAction = { kind: actionKind, age: 0 };
           this.lastTouchTeam = 'home';
           this.lastTouchActor = 'user';
+          // Se o usuário tocou para um companheiro assistido, ativa corrida de recepção no Diretor Tático!
+          if (
+            (playerResult.kickKind === 'pass' || playerResult.kickKind === 'lob_pass') &&
+            this.passAssistTarget
+          ) {
+            this.ai.activePass = {
+              team: 'home',
+              passerId: 'user',
+              receiverId: this.passAssistTarget.id,
+              targetPoint: {
+                x: this.passAssistTarget.leadX,
+                y: this.passAssistTarget.leadY,
+              },
+              timer: 1.75,
+            };
+          } else {
+            this.ai.activePass = null;
+          }
           events.push({
             type: 'kick',
             team: 'home',
@@ -751,7 +757,12 @@ export class MatchSimulation {
 
       if (this.rules.phase === 'playing' && this.ball.inGoal === null) {
         const bodies = this.collectPhysicsBodies();
-        const deflection = resolveBallBodyCollisions(this.ball, prevBallPos, bodies);
+        const deflection = resolveBallBodyCollisions(
+          this.ball,
+          prevBallPos,
+          bodies,
+          this.lastTouchTeam,
+        );
         if (deflection) {
           this.lastTouchTeam = deflection.team;
           this.lastTouchActor = deflection.isUser
@@ -901,46 +912,12 @@ export class MatchSimulation {
       }
     }
 
-    // 6. Posicionamento tático 2.0 (facão, triangulação, overlap, área e compactação defensiva)
-    if (this.rules.phase === 'playing' || this.rules.phase === 'kickoff') {
-      const currentAiCarrier = this.fieldActors.find((a) => a.hasBall) ?? null;
-      const userCarryingNow = !this.aiOnly && this.player.hasBall;
-      const possessionTeam: TeamSide | null = userCarryingNow
-        ? 'home'
-        : this.homeGoalkeeper.hasBall
-          ? 'home'
-          : this.awayGoalkeeper.hasBall
-            ? 'away'
-            : currentAiCarrier
-              ? currentAiCarrier.team
-              : this.lastTouchTeam;
-      const carrierPos: Vec2 = userCarryingNow
-        ? { x: this.player.x, y: this.player.y }
-        : this.homeGoalkeeper.hasBall
-          ? { x: this.homeGoalkeeper.x, y: this.homeGoalkeeper.y }
-          : this.awayGoalkeeper.hasBall
-            ? { x: this.awayGoalkeeper.x, y: this.awayGoalkeeper.y }
-            : currentAiCarrier
-              ? { x: currentAiCarrier.x, y: currentAiCarrier.y }
-              : { x: this.ball.x, y: this.ball.y };
-      const carrierId = userCarryingNow
-        ? 'user'
-        : currentAiCarrier?.id ?? null;
-
-      stepFormationActors(
-        this.fieldActors,
-        { x: this.ball.x, y: this.ball.y },
-        dt,
-        this.rules.phase === 'kickoff',
-        combinedActiveIds,
-        {
-          possessionTeam,
-          carrierPos,
-          carrierId,
-          userPos: this.aiOnly ? undefined : { x: this.player.x, y: this.player.y },
-        },
-      );
-    } else if (this.rules.phase !== 'set_piece') {
+    // 6. Desaceleração suave durante comemoração/intervalo/fim de jogo (em playing/kickoff a IA 3.0 já moveu todos!)
+    if (
+      this.rules.phase !== 'playing' &&
+      this.rules.phase !== 'kickoff' &&
+      this.rules.phase !== 'set_piece'
+    ) {
       for (const actor of this.fieldActors) {
         actor.vx *= Math.exp(-8 * dt);
         actor.vy *= Math.exp(-8 * dt);

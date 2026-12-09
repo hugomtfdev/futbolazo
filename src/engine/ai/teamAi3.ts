@@ -1,0 +1,697 @@
+import { PITCH } from '@/engine/match/pitch';
+import { type TeamSide } from '@/engine/match/matchRules';
+import { type PlayerState } from '@/engine/match/player';
+import { type MatchFieldActor } from '@/engine/ai/formations';
+import { type PassRequestState } from '@/engine/ai/teammateAi';
+import {
+  DEFAULT_AI_PROFILE,
+  type AiTuningProfile,
+} from '@/engine/ai/aiProfile';
+import {
+  predictBallTrajectory,
+  SpaceControlGrid,
+  type BallTrajectoryPlan,
+  type MovingEntity,
+} from '@/engine/ai/spatialAnalysis';
+import {
+  computeTeamTacticalPlan,
+  type ActivePassFlight,
+  type TeamTacticalPlan,
+} from '@/engine/ai/teamDirector';
+import {
+  createActorBrainMemory,
+  decideCarrierAction,
+  tryActorAerialHeader,
+  type ActorBrainMemory,
+  type PassCandidateInfo,
+} from '@/engine/ai/utilityBrain';
+import { kickBall, type BallState } from '@/engine/physics/ball';
+import { isBodyShieldingBall } from '@/engine/physics/collisions';
+import {
+  applyActorFirstTouch,
+  stepActorLocomotion,
+  stepActorPhysicalDribble,
+} from '@/engine/physics/locomotion';
+import { distance, normalize, type Vec2 } from '@/engine/physics/vector2';
+import { angleToDir8Hysteresis } from '@/engine/renderer/animator';
+
+export interface MatchAi3StepResult {
+  carrierTeam: TeamSide | null;
+  carrierId: string | null;
+  kicked: boolean;
+  kickTeam: TeamSide | null;
+  kickPower: number;
+  kickKind: 'pass' | 'shot' | 'header' | null;
+  tackledBy: 'away' | 'home' | 'user' | null;
+  interceptedBy: TeamSide | null;
+  passToUser: boolean;
+}
+
+const AI3_CONSTANTS = {
+  CONTROL_DISTANCE: 1.06,
+  MAX_CONTROL_HEIGHT: 1.38,
+  TACKLE_RANGE_VS_USER: 0.96,
+  TACKLE_RANGE_VS_AI: 0.96,
+  USER_TACKLE_RANGE_PASSIVE: 1.12,
+  USER_TACKLE_RANGE_ACTIVE: 1.55,
+  USER_SLIDE_TACKLE_RANGE: 1.94,
+  TACKLE_IMMUNITY_SECONDS: 0.65,
+  MIN_SEPARATION: 2.3,
+} as const;
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+/**
+ * Coordenador Simétrico da IA 3.0 (M4):
+ * Gerencia SpaceControlGrid (10 Hz), previsão de trajetória TTI, Diretores Táticos dos 2 times,
+ * Utility AI com commitment/histerese, receptor ativo de passe e duelos aéreos.
+ */
+export class MatchAiCoordinator {
+  public readonly spaceGrid = new SpaceControlGrid();
+  public profile: AiTuningProfile;
+  public activePass: ActivePassFlight | null = null;
+  public lastHomePlan: TeamTacticalPlan | null = null;
+  public lastAwayPlan: TeamTacticalPlan | null = null;
+  public lastTrajectory: BallTrajectoryPlan | null = null;
+
+  private readonly memories = new Map<string, ActorBrainMemory>();
+  private gridTimer = 0;
+
+  constructor(profile: AiTuningProfile = DEFAULT_AI_PROFILE) {
+    this.profile = profile;
+  }
+
+  public reset(): void {
+    this.activePass = null;
+    this.lastHomePlan = null;
+    this.lastAwayPlan = null;
+    this.lastTrajectory = null;
+    this.memories.clear();
+    this.gridTimer = 0;
+  }
+
+  public getActorMemory(actorId: string): ActorBrainMemory {
+    let mem = this.memories.get(actorId);
+    if (!mem) {
+      mem = createActorBrainMemory();
+      this.memories.set(actorId, mem);
+    }
+    return mem;
+  }
+
+  public step(params: {
+    actors: MatchFieldActor[];
+    player: PlayerState;
+    ball: BallState;
+    passRequest: PassRequestState;
+    dt: number;
+    gkHasBall: TeamSide | null;
+    awayGoalkeeperPos: Vec2;
+    homeGoalkeeperPos: Vec2;
+    userTackleAttempt: boolean;
+    aiOnly: boolean;
+    lastTouchTeam: TeamSide | null;
+    holdKickoff?: boolean;
+  }): MatchAi3StepResult {
+    const {
+      actors,
+      player,
+      ball,
+      passRequest,
+      dt,
+      gkHasBall,
+      awayGoalkeeperPos,
+      homeGoalkeeperPos,
+      userTackleAttempt,
+      aiOnly,
+      lastTouchTeam,
+      holdKickoff = false,
+    } = params;
+
+    const result: MatchAi3StepResult = {
+      carrierTeam: null,
+      carrierId: null,
+      kicked: false,
+      kickTeam: null,
+      kickPower: 0,
+      kickKind: null,
+      tackledBy: null,
+      interceptedBy: null,
+      passToUser: false,
+    };
+
+    // 1. Atualiza timers de pedido de passe, passe em voo e cooldowns de todos os atletas
+    if (passRequest.activeTimer > 0) {
+      passRequest.activeTimer = Math.max(0, passRequest.activeTimer - dt);
+    }
+    if (passRequest.cooldown > 0) {
+      passRequest.cooldown = Math.max(0, passRequest.cooldown - dt);
+    }
+    if (this.activePass) {
+      this.activePass.timer -= dt;
+      if (this.activePass.timer <= 0) {
+        this.activePass = null;
+      }
+    }
+
+    for (const actor of actors) {
+      if (actor.kickCooldown > 0) {
+        actor.kickCooldown = Math.max(0, actor.kickCooldown - dt);
+      }
+      if (actor.kickAnimTimer > 0) {
+        actor.kickAnimTimer = Math.max(0, actor.kickAnimTimer - dt);
+      }
+      if (actor.tackleImmunityTimer > 0) {
+        actor.tackleImmunityTimer = Math.max(0, actor.tackleImmunityTimer - dt);
+      }
+      if (actor.headerJumpTimer > 0) {
+        actor.headerJumpTimer = Math.max(0, actor.headerJumpTimer - dt);
+      }
+    }
+
+    // Durante kickoff, segura todos na posição de saída
+    if (holdKickoff) {
+      for (const actor of actors) {
+        stepActorLocomotion(
+          actor,
+          { x: actor.kickoffX, y: actor.kickoffY },
+          dt,
+          { lookAt: ball },
+        );
+      }
+      return result;
+    }
+
+    const homeActors = actors.filter((a) => a.team === 'home');
+    const awayActors = actors.filter((a) => a.team === 'away');
+    const homeEntities: MovingEntity[] = aiOnly ? homeActors : [player, ...homeActors];
+    const awayEntities: MovingEntity[] = awayActors;
+
+    // 2. Atualiza SpaceControlGrid a 10 Hz + Trajectory compartilhada 1x por tick
+    this.gridTimer -= dt;
+    if (this.gridTimer <= 0) {
+      this.gridTimer = 0.1;
+      this.spaceGrid.update(homeEntities, awayEntities);
+    }
+    const trajectory = predictBallTrajectory(ball, 2.0, 0.08);
+    this.lastTrajectory = trajectory;
+
+    // Se a bola entrou no gol ou algum goleiro está segurando, ninguém de linha tem a bola
+    if (ball.inGoal !== null || gkHasBall !== null) {
+      for (const a of actors) {
+        a.hasBall = false;
+        a.holdBallTimer = 0;
+      }
+      this.activePass = null;
+    }
+
+    // 3. Valida posse atual (garantindo posse única limpa)
+    const userHasBall = !aiOnly && player.hasBall && gkHasBall === null && ball.inGoal === null;
+    if (userHasBall) {
+      for (const a of actors) {
+        a.hasBall = false;
+        a.holdBallTimer = 0;
+      }
+      passRequest.activeTimer = 0;
+      this.activePass = null;
+    }
+
+    let aiCarrier = actors.find((a) => a.hasBall) ?? null;
+    if (aiCarrier) {
+      const dBall = distance(aiCarrier, ball);
+      if (
+        aiCarrier.kickCooldown > 0 ||
+        ball.z > AI3_CONSTANTS.MAX_CONTROL_HEIGHT ||
+        dBall > AI3_CONSTANTS.CONTROL_DISTANCE * 1.95
+      ) {
+        aiCarrier.hasBall = false;
+        aiCarrier.holdBallTimer = 0;
+        aiCarrier = null;
+      }
+    }
+
+    // 3B. Se o adversário tem a posse e o usuário (#9) deu bote / carrinho físico
+    if (!aiOnly && aiCarrier && aiCarrier.team === 'away' && gkHasBall === null) {
+      const distUser = distance(player, aiCarrier);
+      const distUserToBall = distance(player, ball);
+      const userLunging = userTackleAttempt || player.tackleTimer > 0;
+      const userSliding = player.tackleTimer > 0 && player.tackleKind === 'slide';
+      const userTackleRange = userSliding
+        ? AI3_CONSTANTS.USER_SLIDE_TACKLE_RANGE
+        : userLunging
+          ? AI3_CONSTANTS.USER_TACKLE_RANGE_ACTIVE
+          : AI3_CONSTANTS.USER_TACKLE_RANGE_PASSIVE;
+      const awayShielding = isBodyShieldingBall(aiCarrier, ball, player);
+
+      const userCanDispossess =
+        (!awayShielding && distUser <= userTackleRange) ||
+        distUserToBall <= (userSliding ? 1.55 : userLunging ? 1.25 : 0.82);
+
+      if (
+        player.kickCooldown <= 0 &&
+        aiCarrier.tackleImmunityTimer <= 0 &&
+        userCanDispossess
+      ) {
+        aiCarrier.hasBall = false;
+        aiCarrier.holdBallTimer = 0;
+        aiCarrier.kickCooldown = userSliding ? 1.0 : 0.85;
+
+        const pushDir = normalize({
+          x: aiCarrier.x - player.x,
+          y: aiCarrier.y - player.y,
+        });
+        const pushForce = userSliding ? 4.2 : 2.8;
+        aiCarrier.vx += pushDir.x * pushForce;
+        aiCarrier.vy += pushDir.y * pushForce;
+
+        if (userSliding || (userLunging && distUserToBall > 1.12)) {
+          const pokeDir =
+            player.tackleTimer > 0
+              ? { x: player.tackleDirX, y: player.tackleDirY }
+              : normalize({ x: ball.x - player.x, y: ball.y - player.y });
+          const pokeSpeed = userSliding ? 11.2 : 8.2;
+          ball.vx = pokeDir.x * pokeSpeed;
+          ball.vy = pokeDir.y * pokeSpeed;
+          ball.vz = userSliding ? 1.45 : 1.1;
+          player.hasBall = false;
+        } else {
+          player.hasBall = true;
+          player.firstTouchTimer = 0.12;
+          player.tackleTimer = 0;
+        }
+        player.kickAnimTimer = userLunging ? 0.22 : 0;
+        this.activePass = null;
+        aiCarrier = null;
+        result.tackledBy = 'user';
+      }
+    }
+
+    // 4. Determina posse consolidada e gera os planos dos Diretores Táticos (Casa + Visitante)
+    const userHasBallNow = !aiOnly && player.hasBall && gkHasBall === null;
+    const possessionTeam: TeamSide | null =
+      gkHasBall !== null
+        ? gkHasBall
+        : userHasBallNow
+          ? 'home'
+          : aiCarrier
+            ? aiCarrier.team
+            : null;
+
+    const carrierPos: Vec2 =
+      gkHasBall === 'home'
+        ? homeGoalkeeperPos
+        : gkHasBall === 'away'
+          ? awayGoalkeeperPos
+          : userHasBallNow
+            ? { x: player.x, y: player.y }
+            : aiCarrier
+              ? { x: aiCarrier.x, y: aiCarrier.y }
+              : { x: ball.x, y: ball.y };
+
+    const carrierVel: Vec2 = userHasBallNow
+      ? { x: player.vx, y: player.vy }
+      : aiCarrier
+        ? { x: aiCarrier.vx, y: aiCarrier.vy }
+        : { x: ball.vx, y: ball.vy };
+
+    const carrierId = userHasBallNow ? 'user' : aiCarrier?.id ?? null;
+    const userDistToBall = aiOnly ? Infinity : distance(player, ball);
+
+    const homePlan = computeTeamTacticalPlan({
+      team: 'home',
+      teamActors: homeActors,
+      opponentActors: awayEntities,
+      allActors: actors,
+      ball,
+      trajectory,
+      spaceGrid: this.spaceGrid,
+      possessionTeam,
+      carrierPos,
+      carrierVel,
+      carrierId,
+      activePass: this.activePass,
+      userPos: aiOnly ? null : { x: player.x, y: player.y },
+      userDistToBall,
+      profile: this.profile,
+    });
+
+    const awayPlan = computeTeamTacticalPlan({
+      team: 'away',
+      teamActors: awayActors,
+      opponentActors: homeEntities,
+      allActors: actors,
+      ball,
+      trajectory,
+      spaceGrid: this.spaceGrid,
+      possessionTeam,
+      carrierPos,
+      carrierVel,
+      carrierId,
+      activePass: this.activePass,
+      userPos: null,
+      userDistToBall: Infinity,
+      profile: this.profile,
+    });
+
+    this.lastHomePlan = homePlan;
+    this.lastAwayPlan = awayPlan;
+
+    // 5. Ação do Portador IA via Utility AI 3.0 (condução física, passe TTI, cruzamento, chute ou clear)
+    if (aiCarrier && gkHasBall === null && ball.inGoal === null) {
+      aiCarrier.holdBallTimer += dt;
+      const isHome = aiCarrier.team === 'home';
+      const mem = this.getActorMemory(aiCarrier.id);
+      const alliesList: PassCandidateInfo[] = isHome
+        ? [
+            ...(aiOnly
+              ? []
+              : [
+                  {
+                    id: 'user',
+                    x: player.x,
+                    y: player.y,
+                    vx: player.vx,
+                    vy: player.vy,
+                    maxSpeed: 5.5,
+                    sprintSpeed: 7.4,
+                    isUser: true,
+                    role: 'RS',
+                  },
+                ]),
+            ...homeActors
+              .filter((a) => a.id !== aiCarrier!.id)
+              .map((a) => ({
+                id: a.id,
+                x: a.x,
+                y: a.y,
+                vx: a.vx,
+                vy: a.vy,
+                maxSpeed: a.maxSpeed,
+                sprintSpeed: a.sprintSpeed,
+                isUser: false,
+                role: a.role,
+              })),
+          ]
+        : awayActors
+            .filter((a) => a.id !== aiCarrier!.id)
+            .map((a) => ({
+              id: a.id,
+              x: a.x,
+              y: a.y,
+              vx: a.vx,
+              vy: a.vy,
+              maxSpeed: a.maxSpeed,
+              sprintSpeed: a.sprintSpeed,
+              isUser: false,
+              role: a.role,
+            }));
+
+      const decision = decideCarrierAction({
+        carrier: aiCarrier,
+        memory: mem,
+        ball,
+        allies: alliesList,
+        opponents: isHome ? awayEntities : homeEntities,
+        opponentGkPos: isHome ? awayGoalkeeperPos : homeGoalkeeperPos,
+        spaceGrid: this.spaceGrid,
+        userRequestActive: isHome && !aiOnly && passRequest.activeTimer > 0,
+        profile: this.profile,
+        dt,
+      });
+
+      if (decision.action === 'CARRY' || !decision.kickParams) {
+        stepActorLocomotion(aiCarrier, decision.dribbleTarget, dt, {
+          sprint: decision.dribbleSprint,
+          speedMultiplier: 0.92,
+        });
+        stepActorPhysicalDribble(aiCarrier, ball, dt);
+        result.carrierTeam = aiCarrier.team;
+        result.carrierId = aiCarrier.id;
+      } else {
+        // Executa passe, cruzamento, chute ou afastamento com potência física real!
+        kickBall(ball, decision.kickParams);
+        aiCarrier.hasBall = false;
+        aiCarrier.holdBallTimer = 0;
+        aiCarrier.kickCooldown = decision.action === 'SHOOT' ? 0.55 : 0.45;
+        aiCarrier.kickAnimTimer = decision.action === 'SHOOT' ? 0.28 : 0.26;
+        aiCarrier.kickAnimKind = decision.action === 'SHOOT' ? 'shot' : 'pass';
+        aiCarrier.facing = Math.atan2(
+          decision.kickParams.direction.y,
+          decision.kickParams.direction.x,
+        );
+        aiCarrier.facingDir8 = angleToDir8Hysteresis(
+          aiCarrier.facing,
+          aiCarrier.facingDir8,
+        );
+
+        result.kicked = true;
+        result.kickTeam = aiCarrier.team;
+        result.kickPower = decision.kickPower ?? 0.65;
+        result.kickKind = decision.kickKind ?? 'pass';
+        result.passToUser = Boolean(decision.passToUser);
+
+        if (decision.passToUser) {
+          passRequest.activeTimer = 0;
+        }
+
+        // Registra passe em voo para que o receptor designado ataque o ponto futuro!
+        if (
+          decision.receiverId &&
+          decision.receiverId !== 'user' &&
+          decision.receiverPoint
+        ) {
+          this.activePass = {
+            team: aiCarrier.team,
+            passerId: aiCarrier.id,
+            receiverId: decision.receiverId,
+            targetPoint: decision.receiverPoint,
+            timer: 1.75,
+          };
+        } else {
+          this.activePass = null;
+        }
+        aiCarrier = null;
+      }
+    }
+
+    // 6. Move todos os atletas de linha conforme seus papéis do Diretor Tático (com separação suave)
+    for (let i = 0; i < actors.length; i++) {
+      const actor = actors[i];
+      if (aiCarrier && actor.id === aiCarrier.id) continue;
+
+      const plan = actor.team === 'home' ? homePlan : awayPlan;
+      const assignment = plan.assignments.get(actor.id);
+      if (!assignment) continue;
+
+      let tx = assignment.target.x;
+      let ty = assignment.target.y;
+
+      // Separação leve anti-aglomeração (desligada para chaser/receiver/tackler para não desviar da bola)
+      const isBallEngaged =
+        assignment.role === 'CHASER' ||
+        assignment.role === 'RECEIVER' ||
+        assignment.role === 'TACKLER';
+
+      if (!isBallEngaged) {
+        for (let j = 0; j < actors.length; j++) {
+          if (i === j) continue;
+          const other = actors[j];
+          const sx = actor.x - other.x;
+          const sy = actor.y - other.y;
+          const d = Math.hypot(sx, sy);
+          if (d > 0.001 && d < AI3_CONSTANTS.MIN_SEPARATION) {
+            const push =
+              ((AI3_CONSTANTS.MIN_SEPARATION - d) / AI3_CONSTANTS.MIN_SEPARATION) *
+              2.1;
+            tx += (sx / d) * push;
+            ty += (sy / d) * push;
+          }
+        }
+      }
+
+      // Se o usuário acabou de executar uma finta/corte seco, desacelera brevemente o marcador direto!
+      const fooledByUserFeint =
+        !aiOnly &&
+        userHasBallNow &&
+        actor.team === 'away' &&
+        (assignment.role === 'PRESSER' || assignment.role === 'TACKLER') &&
+        player.feintTimer > 0;
+
+      stepActorLocomotion(
+        actor,
+        {
+          x: clamp(tx, 1.8, PITCH.width - 1.8),
+          y: clamp(ty, 2.0, PITCH.height - 2.0),
+        },
+        dt,
+        {
+          sprint: assignment.sprint && !fooledByUserFeint,
+          jockey: assignment.jockey || fooledByUserFeint,
+          lookAt: assignment.lookAt,
+          speedMultiplier: fooledByUserFeint ? 0.62 : 1.0,
+        },
+      );
+
+      // 6B. Tentativa de desarme do TACKLER sobre portador adversário (usuário ou IA)
+      if (
+        !result.kicked &&
+        result.tackledBy === null &&
+        assignment.role === 'TACKLER' &&
+        assignment.commitTackle &&
+        !fooledByUserFeint &&
+        gkHasBall === null &&
+        ball.inGoal === null
+      ) {
+        if (userHasBallNow && actor.team === 'away') {
+          const shielded =
+            isBodyShieldingBall(player, ball, actor) || player.isShielding;
+          const postDist = distance(actor, player);
+          const distToBall = distance(actor, ball);
+          const canReach =
+            (!shielded && postDist <= AI3_CONSTANTS.TACKLE_RANGE_VS_USER) ||
+            (!player.isShielding && distToBall <= 0.74);
+
+          if (player.kickCooldown <= 0 && canReach) {
+            player.hasBall = false;
+            player.firstTouchTimer = 0;
+            player.isCharging = false;
+            player.chargeTime = 0;
+            player.kickCooldown = 0.65;
+            actor.hasBall = true;
+            actor.holdBallTimer = 0;
+            actor.tackleImmunityTimer = AI3_CONSTANTS.TACKLE_IMMUNITY_SECONDS;
+            applyActorFirstTouch(actor, ball);
+            aiCarrier = actor;
+            result.carrierTeam = 'away';
+            result.carrierId = actor.id;
+            result.tackledBy = 'away';
+          }
+        } else if (aiCarrier && aiCarrier.team !== actor.team) {
+          const shielded = isBodyShieldingBall(aiCarrier, ball, actor);
+          const postDist = distance(actor, aiCarrier);
+          const distToBall = distance(actor, ball);
+          const canReach =
+            (!shielded && postDist <= AI3_CONSTANTS.TACKLE_RANGE_VS_AI) ||
+            distToBall <= 0.75;
+
+          if (aiCarrier.tackleImmunityTimer <= 0 && canReach) {
+            aiCarrier.hasBall = false;
+            aiCarrier.holdBallTimer = 0;
+            aiCarrier.kickCooldown = 0.78;
+            actor.hasBall = true;
+            actor.holdBallTimer = 0;
+            actor.tackleImmunityTimer = AI3_CONSTANTS.TACKLE_IMMUNITY_SECONDS;
+            applyActorFirstTouch(actor, ball);
+            aiCarrier = actor;
+            result.carrierTeam = actor.team;
+            result.carrierId = actor.id;
+            result.tackledBy = actor.team;
+          }
+        }
+      }
+    }
+
+    // 7. Disputa de Bola Livre: Cabeceio Aéreo Real + Domínio/Interceptação Realista no Chão
+    if (
+      !result.kicked &&
+      !aiCarrier &&
+      !userHasBallNow &&
+      gkHasBall === null &&
+      ball.inGoal === null
+    ) {
+      // 7A. Duelo aéreo (bola entre 1.22m e 2.42m): o atleta mais próximo disputa de cabeça!
+      if (ball.z >= 1.22 && ball.z <= 2.42) {
+        let bestHeaderActor: MatchFieldActor | null = null;
+        let bestHeaderDist = 1.38;
+        for (const actor of actors) {
+          if (actor.kickCooldown > 0) continue;
+          const d = distance(actor, ball);
+          if (d < bestHeaderDist) {
+            bestHeaderDist = d;
+            bestHeaderActor = actor;
+          }
+        }
+        if (bestHeaderActor) {
+          const oppGk =
+            bestHeaderActor.team === 'home' ? awayGoalkeeperPos : homeGoalkeeperPos;
+          const headRes = tryActorAerialHeader(bestHeaderActor, ball, oppGk);
+          if (headRes.headed) {
+            this.activePass = null;
+            result.kicked = true;
+            result.kickTeam = bestHeaderActor.team;
+            result.kickKind = headRes.kind === 'shot' ? 'header' : 'pass';
+            result.kickPower = headRes.power;
+            return result;
+          }
+        }
+      }
+
+      // 7B. Domínio / Interceptação no chão (respeita velocidade real da bola: foguetes não colam magicamente!)
+      if (ball.z <= AI3_CONSTANTS.MAX_CONTROL_HEIGHT) {
+        const ballSpeed = Math.hypot(ball.vx, ball.vy);
+        const userVeryClose = !aiOnly && userDistToBall <= 1.35;
+
+        let winner: MatchFieldActor | null = null;
+        let bestScore = Infinity;
+
+        for (const actor of actors) {
+          if (actor.kickCooldown > 0) continue;
+          // Se o usuário está praticamente em cima da bola, companheiros não roubam a bola dele
+          if (actor.team === 'home' && userVeryClose) continue;
+
+          const d = distance(actor, ball);
+          const isIntendedReceiver =
+            this.activePass !== null && this.activePass.receiverId === actor.id;
+          const isSameTeamAsPass =
+            this.activePass !== null && this.activePass.team === actor.team;
+
+          // Raio de alcance realista:
+          // - Receptor esperado tem leitura corporal completa (até 1.06m mesmo em passe tenso)
+          // - Defensor tentando cortar passe rasgado (> 20 m/s) precisa estar realmente na linha (< 0.64m)!
+          const reach = isIntendedReceiver
+            ? AI3_CONSTANTS.CONTROL_DISTANCE
+            : !isSameTeamAsPass && ballSpeed > 20
+              ? 0.64
+              : !isSameTeamAsPass && ballSpeed > 14
+                ? 0.78
+                : AI3_CONSTANTS.CONTROL_DISTANCE * 0.94;
+
+          if (d <= reach) {
+            const receiverPriority = isIntendedReceiver ? -0.3 : 0;
+            const score = d + receiverPriority;
+            if (score < bestScore) {
+              bestScore = score;
+              winner = actor;
+            }
+          }
+        }
+
+        if (winner) {
+          const wasOpponentBall =
+            lastTouchTeam !== null && lastTouchTeam !== winner.team;
+          winner.hasBall = true;
+          winner.holdBallTimer = 0;
+          winner.tackleImmunityTimer = AI3_CONSTANTS.TACKLE_IMMUNITY_SECONDS;
+          applyActorFirstTouch(winner, ball);
+
+          // Reinicia a memória do novo portador para conduzir com naturalidade
+          const mem = this.getActorMemory(winner.id);
+          mem.committedAction = 'CARRY';
+          mem.commitTimer = this.profile.carryCommitMinSec;
+          mem.evalCooldown = 0.08;
+
+          this.activePass = null;
+          result.carrierTeam = winner.team;
+          result.carrierId = winner.id;
+          if (wasOpponentBall) {
+            result.interceptedBy = winner.team;
+          }
+        }
+      }
+    }
+
+    return result;
+  }
+}

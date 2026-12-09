@@ -153,9 +153,9 @@ export const PLAYER_CONSTANTS = {
   PRE_CHARGE_BALL_RANGE: 5.0, // distância máxima da bola para já iniciar carregamento antes dela chegar
   MIN_SHOT_SPEED: 13,
   MAX_SHOT_SPEED: 34,
-  MIN_PASS_SPEED: 13.0,
-  MAX_PASS_SPEED: 27.5,
-  PASS_SPEED: 18.5,
+  MIN_PASS_SPEED: 14.0,
+  MAX_PASS_SPEED: 33.0,
+  PASS_SPEED: 19.5,
   KNOCK_ON_BALL_SPEED: 10.2,
   KNOCK_ON_STAMINA_COST: 10,
   KNOCK_ON_COOLDOWN: 0.55,

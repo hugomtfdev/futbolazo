@@ -4,6 +4,25 @@ Registro cronológico das decisões, entregas e aprendizados da nossa dupla indi
 
 ---
 
+## [2026-12-09] — Sprint 2.7 (M4): IA 3.0 dos 21 Jogadores (Percepção Espacial TTI, Space Map, Diretor Tático & Utility AI)
+### Entregas Realizadas
+- **Percepção Espacial Real & Força/Intenção Unificada de Passe (`src/engine/ai/spatialAnalysis.ts`, `src/engine/match/player.ts`, `src/engine/physics/collisions.ts`):**
+  - Previsão compartilhada de trajetória 2.5D (`predictBallTrajectory` com ponto real de queda `landingPoint` e janela de cabeceio `headerPoint`), *Time-to-Intercept* (`solveTimeToIntercept`) e *Space/Influence Grid* `10×14` (`SpaceControlGrid`) para achar bolsos reais de espaço aberto.
+  - Cálculo físico de passe compensando arrasto na grama/ar (`computePhysicalGroundPassSpeed`, `computePhysicalAerialPass`), **unificando a potência da perna até `33 m/s`** tanto na IA quanto no passe carregado do usuário (`MAX_PASS_SPEED = 33.0`) — a diferença entre passe curto, passe tenso (*driven*), enfiada, inversão, cruzamento e chute agora é a **intenção** e o peso de chegada.
+  - Passes do próprio time em altura dominável não sofrem rebote elástico na canela em `resolveBallBodyCollisions`.
+- **Diretor Tático de Time (`src/engine/ai/teamDirector.ts`):** Coordena os 10 atletas de linha por fase (`BUILD_UP`, `PROGRESSION`, `FINAL_THIRD`, `COUNTER_ATTACK`, `HIGH_PRESS`, `MID_BLOCK`, `LOW_BLOCK`) e papéis sem conflito (`CARRIER`, `RECEIVER` ativo correndo ao encontro do passe, `SUPPORT`, `WIDE_WING`, `DEEP_RUN` em bolsos livres, `BOX_TARGET`, `REST_DEF`, `PRESSER`/`TACKLER`, `COVER`, `LANE_CUT`, `MAN_MARK` na área, `DEF_LINE` alinhada e `OUTLET`).
+- **Utility AI com *Commitment* & Duelos Aéreos (`src/engine/ai/utilityBrain.ts`, `src/engine/ai/aiProfile.ts`, `src/engine/ai/teamAi3.ts`):**
+  - Substituídos os timers artificiais (`1.35s`) por curvas de utilidade com histerese e *commitment* (`DEFAULT_AI_PROFILE` pronto para otimização evolutiva na M6): atletas conduzem com convicção quando têm espaço aberto, cruzam da linha de fundo, verticalizam e respondem imediatamente ao pedido de passe do usuário (`Espaço`) — além de cabeceios reais da IA nas áreas (`headerJumpTimer` integrado à animação 3D→2D M3).
+- **Integração & Raio-X `F3` (`src/engine/match/matchSimulation.ts`, `src/engine/ai/tacticalDebug.ts`, `src/engine/renderer/arenaRenderer.ts`):** `MatchSimulation` agora usa `MatchAiCoordinator` simétrico para os dois times, ativa corrida de recepção nos passes do usuário e exibe os papéis reais do Diretor no Raio-X `F3`.
+- **Benchmark Headless (`npm run sim:ai -- --matches=10`, M1 → M2 → M4):**
+  - **Arcade Quality Score:** `59.9` → `75.2` → **`83.4 / 100`**
+  - **Precisão de passe:** `8.8%` → `8.4%` → **`67.5%`** (interceptações irreais caíram de `141.8` → **`10.9/jogo`**)
+  - **Duração média da posse:** `0.50s` → `0.47s` → **`1.36s`** (desarmes físicos reais: `0` → **`18.0/jogo`**; bola livre: `58.3%` → **`42.6%`**)
+  - *Único gargalo restante apontado pela telemetria:* `Save Rate` dos goleiros em `89.1%` — alvo exato da **Fatia M5 (Goleiro 3.0)**.
+- **Testes:** 7 novos testes unitários em `tests/match/ai3M4.test.ts` (`102/102` passando) + `tsc -b && vite build` limpo.
+
+---
+
 ## [2026-12-09] — Sprint 2.7 (M3): Pacote Completo de Animações 3D→2D (Blender 5.3 + Mixamo Soccer Pack)
 ### Entregas Realizadas
 - **Atlas Expandido de Atletas de Linha (`tools/blender/render_sprites.py`, `public/assets/sprites/athlete_shading.png`, `athlete_mask.png`, `manifest.json` v2):** Migrado para rig unificado `Y Bot.fbx` + `attach_fbx_action` (compatível com Action Slots do Blender 5.3, `orthoScale = 2.75`), expandindo de 3 ações (11 colunas) para **12 ações em 8 direções (44 colunas = 352 poses)**: `idle` (4f vivo), `jog` (6f), `run` (6f), `jockey` (4f lateral defensivo), `kick` (3f), `pass` (3f), `receive` (3f primeiro toque), `header` (4f cabeceio), `tackle_stand` (3f bote em pé), `tackle_slide` (4f carrinho deslizante), `throw_in` (3f lateral com as mãos) e `gk_ready` (1f).

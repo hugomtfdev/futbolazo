@@ -25,13 +25,18 @@ import {
 } from '@/engine/ai/tactics';
 import { OPPONENT_AI_CONSTANTS } from '@/engine/ai/opponentAi';
 import { TEAMMATE_AI_CONSTANTS } from '@/engine/ai/teammateAi';
+import { type MatchAiCoordinator } from '@/engine/ai/teamAi3';
+import { type DirectorRole } from '@/engine/ai/teamDirector';
 
 export type ActorDebugIntent =
   | 'CARRY'
+  | 'RECEIVER'
   | 'CHASE'
   | 'PRESS'
   | 'TACKLE'
   | 'COVER'
+  | 'LANE_CUT'
+  | 'MAN_MARK'
   | 'RUN_BOX'
   | 'RUN_DEEP'
   | 'OVERLAP'
@@ -75,6 +80,8 @@ export interface TacticalDebugSnapshot {
   crowdingPairs: number;
   homeSpreadM: number;
   awaySpreadM: number;
+  homePhase?: string;
+  awayPhase?: string;
   actors: ActorDebugInfo[];
   goalkeepers: [GoalkeeperDebugInfo, GoalkeeperDebugInfo];
 }
@@ -196,6 +203,41 @@ function buildGoalkeeperDebug(
   };
 }
 
+function mapDirectorRoleToIntent(role: DirectorRole): ActorDebugIntent {
+  switch (role) {
+    case 'CARRIER':
+      return 'CARRY';
+    case 'RECEIVER':
+      return 'RECEIVER';
+    case 'CHASER':
+      return 'CHASE';
+    case 'PRESSER':
+      return 'PRESS';
+    case 'TACKLER':
+      return 'TACKLE';
+    case 'COVER':
+      return 'COVER';
+    case 'LANE_CUT':
+      return 'LANE_CUT';
+    case 'MAN_MARK':
+      return 'MAN_MARK';
+    case 'BOX_TARGET':
+      return 'RUN_BOX';
+    case 'DEEP_RUN':
+      return 'RUN_DEEP';
+    case 'WIDE_WING':
+      return 'OVERLAP';
+    case 'SUPPORT':
+      return 'TRIANGLE';
+    case 'REST_DEF':
+    case 'DEF_LINE':
+      return 'COMPACT';
+    case 'OUTLET':
+    default:
+      return 'ZONE';
+  }
+}
+
 /**
  * Constrói o snapshot completo do Raio-X Tático (overlay F3) sem alterar o estado da partida.
  */
@@ -208,6 +250,7 @@ export function buildTacticalDebugSnapshot(params: {
   lastTouchTeam: TeamSide | null;
   activeSetPiece: SetPieceState | null;
   aiOnly?: boolean;
+  aiCoordinator?: MatchAiCoordinator;
 }): TacticalDebugSnapshot {
   const {
     ball,
@@ -218,6 +261,7 @@ export function buildTacticalDebugSnapshot(params: {
     lastTouchTeam,
     activeSetPiece,
     aiOnly = false,
+    aiCoordinator,
   } = params;
 
   const homeActors = fieldActors.filter((a) => a.team === 'home');
@@ -385,6 +429,35 @@ export function buildTacticalDebugSnapshot(params: {
       };
     }
 
+    // Se o coordenador da IA 3.0 já computou os planos táticos, exibe diretamente as decisões reais!
+    if (aiCoordinator) {
+      const plan =
+        actor.team === 'home'
+          ? aiCoordinator.lastHomePlan
+          : aiCoordinator.lastAwayPlan;
+      const assignment = plan?.assignments.get(actor.id);
+      if (assignment) {
+        const mem = actor.hasBall ? aiCoordinator.getActorMemory(actor.id) : null;
+        return {
+          id: actor.id,
+          team: actor.team,
+          role: actor.role,
+          jerseyNumber: actor.jerseyNumber,
+          x: actor.x,
+          y: actor.y,
+          intent: mapDirectorRoleToIntent(assignment.role),
+          target: assignment.target,
+          urgentRun: assignment.sprint,
+          plannedPassTarget: mem?.lastPassTarget ?? null,
+          plannedPassOpenness: mem?.lastPassOpenness ?? null,
+          plannedPassLob:
+            mem?.lastPassIntent === 'lob' ||
+            mem?.lastPassIntent === 'switch' ||
+            mem?.lastPassIntent === 'cross',
+        };
+      }
+    }
+
     if (actor.hasBall) {
       const oppList: Vec2[] =
         actor.team === 'home'
@@ -541,6 +614,8 @@ export function buildTacticalDebugSnapshot(params: {
     crowdingPairs: countCrowdingPairs(allOutfieldPositions, 2.8),
     homeSpreadM: Number(computeTeamSpread(homePositions).toFixed(1)),
     awaySpreadM: Number(computeTeamSpread(awayActors).toFixed(1)),
+    homePhase: aiCoordinator?.lastHomePlan?.phase,
+    awayPhase: aiCoordinator?.lastAwayPlan?.phase,
     actors: actorInfos,
     goalkeepers: [
       buildGoalkeeperDebug(awayGoalkeeper, ball),

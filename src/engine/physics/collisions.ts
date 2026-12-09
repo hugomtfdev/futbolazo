@@ -161,6 +161,7 @@ export function resolveBallBodyCollisions(
   ball: BallState,
   prevBallPos: Vec2,
   bodies: PhysicsBody[],
+  lastTouchTeam: TeamSide | null = null,
 ): BallDeflectionEvent | null {
   if (ball.inGoal !== null) return null;
 
@@ -187,6 +188,15 @@ export function resolveBallBodyCollisions(
     if (body.isGoalkeeper) continue;
     // Evita que quem acabou de chutar bloqueie o próprio chute no frame seguinte
     if ((body.kickCooldown ?? 0) > 0.12) continue;
+    // Passes firmes/rasgados do próprio time em altura dominável são amortecidos pelo receptor (não quicam na canela!)
+    if (
+      lastTouchTeam !== null &&
+      body.team === lastTouchTeam &&
+      ball.z <= 1.38 &&
+      horizSpeed < 26.5
+    ) {
+      continue;
+    }
 
     const bodyHeight = body.height ?? COLLISION_CONSTANTS.DEFAULT_PLAYER_HEIGHT;
     if (ball.z > bodyHeight + ball.radius) continue;
