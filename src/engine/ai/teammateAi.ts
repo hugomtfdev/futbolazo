@@ -168,15 +168,18 @@ function buildHomePassCandidates(
   carrier: MatchFieldActor,
   homeActors: MatchFieldActor[],
   player: PlayerState,
+  aiOnly = false,
 ): PassOptionCandidate[] {
-  const list: PassOptionCandidate[] = [
-    {
-      id: 'user',
-      pos: { x: player.x, y: player.y },
-      vel: { x: player.vx, y: player.vy },
-      isUser: true,
-    },
-  ];
+  const list: PassOptionCandidate[] = aiOnly
+    ? []
+    : [
+        {
+          id: 'user',
+          pos: { x: player.x, y: player.y },
+          vel: { x: player.vx, y: player.vy },
+          isUser: true,
+        },
+      ];
   for (const ally of homeActors) {
     if (ally.id === carrier.id) continue;
     list.push({
@@ -205,6 +208,7 @@ export function stepTeammateAi(
   dt: number,
   opponentHasBall = false,
   awayGoalkeeperPos: Vec2 | null = null,
+  aiOnly = false,
 ): TeammateAiStepResult {
   const activeActorIds = new Set<string>();
   let kicked = false;
@@ -237,12 +241,12 @@ export function stepTeammateAi(
   const awayActors = actors.filter((a) => a.team === 'away');
 
   // Se o usuário, um adversário está com a bola ou a bola entrou no gol, nenhum companheiro segura a bola
-  if (player.hasBall || opponentHasBall || ball.inGoal !== null) {
+  if ((!aiOnly && player.hasBall) || opponentHasBall || ball.inGoal !== null) {
     for (const actor of homeActors) {
       actor.hasBall = false;
       actor.holdBallTimer = 0;
     }
-    if (player.hasBall) {
+    if (!aiOnly && player.hasBall) {
       passRequest.activeTimer = 0;
     }
     return {
@@ -272,8 +276,8 @@ export function stepTeammateAi(
 
   // 2. Se ninguém tem a posse, o companheiro mais próximo corre atrás da bola livre
   if (!carrier) {
-    const userDistToBall = distance(player, ball);
-    const userIsRightOnBall = userDistToBall <= TEAMMATE_AI_CONSTANTS.USER_PRIORITY_DISTANCE;
+    const userDistToBall = aiOnly ? Infinity : distance(player, ball);
+    const userIsRightOnBall = !aiOnly && userDistToBall <= TEAMMATE_AI_CONSTANTS.USER_PRIORITY_DISTANCE;
 
     let chaser: MatchFieldActor | null = null;
     let bestDist: number = TEAMMATE_AI_CONSTANTS.CHASE_MAX_DISTANCE;
@@ -349,8 +353,9 @@ export function stepTeammateAi(
     const underPressure = nearestOppDist <= TEAMMATE_AI_CONSTANTS.PRESSURED_PASS_DISTANCE;
 
     // Prioridade 1: Usuário pediu passe (Espaço ou Clique Esq. sem a bola)!
-    const distToUser = distance(carrier, player);
+    const distToUser = aiOnly ? Infinity : distance(carrier, player);
     if (
+      !aiOnly &&
       passRequest.activeTimer > 0 &&
       carrier.holdBallTimer >= TEAMMATE_AI_CONSTANTS.MIN_HOLD_BEFORE_USER_PASS &&
       distToUser >= 2.6 &&
@@ -400,7 +405,7 @@ export function stepTeammateAi(
         carrier = null;
       } else {
         // Ângulo de chute totalmente bloqueado: tenta servir companheiro/usuário livre na área
-        const candidates = buildHomePassCandidates(carrier, homeActors, player);
+        const candidates = buildHomePassCandidates(carrier, homeActors, player, aiOnly);
         const passChoice = selectSmartPassTarget(carrier, candidates, awayActors, true);
         if (passChoice) {
           kickPower = executePass(
@@ -421,7 +426,7 @@ export function stepTeammateAi(
       carrier.holdBallTimer >= TEAMMATE_AI_CONSTANTS.AUTO_PASS_HOLD_TIME
     ) {
       // Prioridade 3: Passe automático inteligente (corredor limpo, lob ou desafogo sob pressão)
-      const candidates = buildHomePassCandidates(carrier, homeActors, player);
+      const candidates = buildHomePassCandidates(carrier, homeActors, player, aiOnly);
       const passChoice = selectSmartPassTarget(
         carrier,
         candidates,

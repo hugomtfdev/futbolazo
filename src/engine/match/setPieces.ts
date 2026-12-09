@@ -743,6 +743,7 @@ export function executeSetPieceDelivery(
   homeGoalkeeper: GoalkeeperState,
   ball: BallState,
   userRequested = false,
+  aiOnly = false,
 ): SetPieceDeliveryResult {
   const taker = setPiece.takerActorId
     ? actors.find((a) => a.id === setPiece.takerActorId) ?? null
@@ -767,8 +768,9 @@ export function executeSetPieceDelivery(
     };
     let targetVel: Vec2 = { x: 0, y: 0 };
 
-    const userDist = distance(setPiece.spot, player);
+    const userDist = aiOnly ? Infinity : distance(setPiece.spot, player);
     const canThrowToUser =
+      !aiOnly &&
       setPiece.team === 'home' &&
       userDist >= 4.0 &&
       userDist <= 22.5 &&
@@ -833,6 +835,7 @@ export function executeSetPieceDelivery(
     let targetVel: Vec2 = { x: 0, y: 0 };
 
     const userInAttackBox =
+      !aiOnly &&
       setPiece.team === 'home' &&
       player.y >= 3.5 &&
       player.y <= 21.5 &&
@@ -909,6 +912,7 @@ export function executeSetPieceDelivery(
     };
 
     if (
+      !aiOnly &&
       kickNorth &&
       player.y >= 26 &&
       player.y <= 78 &&

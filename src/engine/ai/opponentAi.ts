@@ -151,6 +151,7 @@ export function stepOpponentAi(
   dt: number,
   userTackleAttempt = false,
   homeGoalkeeperPos: Vec2 | null = null,
+  aiOnly = false,
 ): OpponentAiStepResult {
   const activeActorIds = new Set<string>();
   let kicked = false;
@@ -198,7 +199,8 @@ export function stepOpponentAi(
   // === CASO 1: ADVERSÁRIO TEM A POSSE (ataque rumo ao Gol Sul + defesa coordenada da casa) ===
   if (awayCarrier) {
     // 1A. Usuário tentando dar o bote físico (lunge) / recuperar a bola!
-    const distUser = distance(player, awayCarrier);
+    const distUser = aiOnly ? Infinity : distance(player, awayCarrier);
+    if (!aiOnly) {
     const distUserToBall = distance(player, ball);
     const userLunging = userTackleAttempt || player.tackleTimer > 0;
     const userTackleRange = userLunging
@@ -252,6 +254,7 @@ export function stepOpponentAi(
         tackledBy,
         intercepted: false,
       };
+    }
     }
 
     // 1B. Defesa coordenada da casa: 1 marcador em Jockey + 1 cobertura de linha de passe
@@ -321,7 +324,7 @@ export function stepOpponentAi(
     activeActorIds.add(awayCarrier.id);
     awayCarrier.holdBallTimer += dt;
 
-    const homeOpponents: Vec2[] = [player, ...homeActors];
+    const homeOpponents: Vec2[] = aiOnly ? homeActors : [player, ...homeActors];
     const dribbleTarget = computeObstacleAvoidanceDribble(awayCarrier, homeOpponents);
     steerActorToward(awayCarrier, dribbleTarget, awayCarrier.maxSpeed * 0.92, dt);
 
@@ -424,11 +427,12 @@ export function stepOpponentAi(
   }
 
   // === CASO 2: TIME DA CASA TEM A POSSE (1 marcador em Jockey + 1 cobertura de linha de passe) ===
-  if (player.hasBall || homeCarrier) {
-    const carrierPos: Vec2 = player.hasBall
+  const userHasBall = !aiOnly && player.hasBall;
+  if (userHasBall || homeCarrier) {
+    const carrierPos: Vec2 = userHasBall
       ? { x: player.x, y: player.y }
       : { x: homeCarrier!.x, y: homeCarrier!.y };
-    const carrierVel: Vec2 = player.hasBall
+    const carrierVel: Vec2 = userHasBall
       ? { x: player.vx, y: player.vy }
       : { x: homeCarrier!.vx, y: homeCarrier!.vy };
 
@@ -466,7 +470,7 @@ export function stepOpponentAi(
       const distToBall = distance(presser, ball);
       const shieldedAfter = isBodyShieldingBall(carrierPos, ball, presser);
 
-      if (player.hasBall) {
+      if (userHasBall) {
         const canReachUserBall =
           (!shieldedAfter && postDist <= OPPONENT_AI_CONSTANTS.TACKLE_RANGE_VS_USER) ||
           distToBall <= 0.76;
@@ -509,9 +513,11 @@ export function stepOpponentAi(
       const cover = secondary.actor;
       activeActorIds.add(cover.id);
 
-      const homeReceivers: Vec2[] = player.hasBall
-        ? homeActors
-        : [player, ...homeActors.filter((a) => a.id !== homeCarrier?.id)];
+      const homeReceivers: Vec2[] = aiOnly
+        ? homeActors.filter((a) => a.id !== homeCarrier?.id)
+        : userHasBall
+          ? homeActors
+          : [player, ...homeActors.filter((a) => a.id !== homeCarrier?.id)];
 
       const coverTarget = computeCoverDefenderTarget(
         carrierPos,

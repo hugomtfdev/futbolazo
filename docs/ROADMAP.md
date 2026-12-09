@@ -78,13 +78,23 @@
 
 ---
 
-## Sprint 2.6 — Overhaul de Gameplay (Simulação Arcade Responsiva) *(Em andamento)*
-*Objetivo: elevar drasticamente física, colisões, controles, IA dos 21 jogadores e IA do goleiro antes da Sprint 3, consolidando a gameplay em campo como diferencial central do Futbolazo.*
+## Sprint 2.6 — Overhaul de Gameplay (Base Física & IA 2.0) *(Concluída — evoluída para Sprint 2.7)*
+*Objetivo: estabelecer física 2.5D, colisões, controles expressivos e primeira geração tática antes do overhaul completo da Sprint 2.7.*
 - [x] **G1 — Física da Bola 2.0, Sub-stepping, Condução Real & Colisões:** Sub-stepping 4× contra *tunneling*, topspin/backspin, rede externa sólida, colisões corpo-a-corpo (22 atletas), desvios/bloqueios bola-corpo contínuos, proteção corporal e condução dinâmica com inércia de giro e primeiro toque real
 - [x] **G2 — Controles Expressivos, Chutes/Passes, Drible & Bote Real:** Input buffering/chute de primeira, cabeceio aéreo, rasteiro vs colocado vs cavadinha (mantendo curva por Scroll/`Q`/`E`), passe carregável com assistência direcional, enfiada/lançamento alto, adiantada de drible e bote físico com impulso (*lunge*)
 - [x] **G3 — IA dos 21 Jogadores 2.0:** Análise de linha de passe (bloqueio/lob/desafogo), movimentação ofensiva sem bola (facão, triangulação, *overlap*, área), marcação *jockey* coordenada, condução com desvio de obstáculos e finalização inteligente
 - [x] **G4 — IA do Goleiro 2.0:** Previsão física real (com curva e altura), encaixe vs espalmada lateral, posse e reposição viva, saída 1v1 (*sweeper*) e hitbox de cápsula no mergulho
-- [ ] **G5 — Fluxo Completo, Faltas/Pênaltis, Kickoff Real & Game Feel:** Saída de bola autêntica, faltas com barreira e pênaltis em partida, câmera *look-ahead* e *hitstop*/áudio por tipo de impacto
+
+---
+
+## Sprint 2.7 — Gameplay Arcade Definitiva, Animações 3D→2D & IA 3.0 Treinável *(Em andamento)*
+*Objetivo: elevar locomoção, animações, IA dos 21 atletas e goleiro ao nível arcade responsivo (referência de fluidez NSS 5 modernizada), sustentado por simulação headless e treinamento evolutivo/ML de parâmetros antes de abrir a Sprint 3.*
+- [x] **M1 — Simulador Headless & Raio-X Tático (`F3`):** Extrair `MatchSimulation` pura (zero DOM/Canvas) do `MatchEngine`, criar runner headless IA vs IA (`npm run sim:ai`) com métricas futebolísticas (gols, passes, defesas, posse, aglomeração, score arcade) e overlay visual de debug (`F3`) em partida
+- [ ] **M2 — Locomoção Atlética, Drible Arcade & Controles (DNA NSS 5):** Condução física real para os 22 atletas (fim da bola-ímã na IA), rebalanceamento de velocidades/stamina IA vs usuário, inércia angular + histerese direcional (zero tremulação), marchas (`trote`/`corrida`/`sprint`/`jockey`), corte seco/finta, proteção corporal ativa, bote em pé vs carrinho, câmera *look-ahead* e ergonomia simplificada
+- [ ] **M3 — Pacote Completo de Animações 3D→2D (Blender + Mixamo):** Expandir `render_sprites.py` (`idle` animado, `jog`, `sprint`, `strafe`/`jockey`, `pass`/`kick`, `receive`, `header`, `standing tackle`, `slide tackle`, `trip`/`get_up`, `throw_in`) e `render_goalkeeper.py` (`run_sweeper`, `dive_low`, `dive_high`, `catch`, `smother`, `throw`, `drop_kick`) + máquina de estados completa em `animator.ts` e `spriteAtlas.ts`
+- [ ] **M4 — IA 3.0 dos 21 Jogadores (Percepção Espacial + Utility AI + Diretor Tático):** *Time-to-Intercept* (rasteiro e aéreo), *Space/Influence Map* 14×20, Diretor Tático de fases/papéis coordenados (cruzamentos, marcação na área, tabela 1-2 com o usuário) e Utility AI com *commitment*/histerese e personalidades por posição/atributos
+- [ ] **M5 — Goleiro 3.0 (Split-Step, Solver 2.5D, 1v1 Abafa & Saída Aérea):** Arco/bissetriz dinâmica, *split-step* pré-chute, reação humana parametrizável por atributo, solver analítico (`step_catch`, `dive_low`, `dive_high`, `smother_1v1`, `claim_cross`) e reposição rápida com a mão ou chutão
+- [ ] **M6 — Treinador Evolutivo da IA (Auto-Tuning + xPass/xG) & Fluxo Completo de Partida (G5):** Otimizador evolutivo (`tools/ai-trainer/`) sobre o simulador headless gerando perfis treinados (Série D → Série A + estilos táticos) e estimador leve `xPass/xG`; faltas com barreira, pênaltis em partida, kickoff autêntico e *hitstop*/áudio por tipo de impacto
 
 ---
 

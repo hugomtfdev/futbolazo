@@ -126,13 +126,29 @@ function createActorFromSlot(team: TeamSide, slot: FormationSlot): MatchFieldAct
   };
 }
 
+const HOME_STRIKER_SLOT: FormationSlot = {
+  role: 'RS',
+  line: 'fwd',
+  jerseyNumber: 9,
+  anchorX: 44,
+  anchorY: 40,
+  kickoffX: USER_STRIKER_KICKOFF.x,
+  kickoffY: USER_STRIKER_KICKOFF.y,
+  maxSpeed: 6.5,
+};
+
 /**
- * Cria os 19 atletas de linha controlados por IA (9 companheiros + 10 adversários).
- * Somados ao usuário (1) e aos dois goleiros (2), formam os 22 atletas da partida.
+ * Cria os atletas de linha controlados por IA:
+ * - Modo humano (`includeHomeStriker = false`): 19 atletas (9 companheiros + 10 adversários),
+ *   que somados ao usuário (#9) e aos 2 goleiros formam 22 atletas.
+ * - Modo IA vs IA (`includeHomeStriker = true`): 20 atletas (10 casa + 10 visitante) + 2 goleiros = 22.
  */
-export function createMatchFieldActors(): MatchFieldActor[] {
+export function createMatchFieldActors(includeHomeStriker = false): MatchFieldActor[] {
+  const homeSlots = includeHomeStriker
+    ? [...HOME_OUTFIELD_SLOTS, HOME_STRIKER_SLOT]
+    : HOME_OUTFIELD_SLOTS;
   return [
-    ...HOME_OUTFIELD_SLOTS.map((slot) => createActorFromSlot('home', slot)),
+    ...homeSlots.map((slot) => createActorFromSlot('home', slot)),
     ...AWAY_OUTFIELD_SLOTS.map((slot) => createActorFromSlot('away', slot)),
   ];
 }

@@ -19,6 +19,7 @@ export interface MatchRulesState {
   phase: MatchPhase;
   half: 1 | 2;
   halfElapsedSeconds: number;
+  halfDurationSeconds: number;
   displayMinute: number;
   homeScore: number;
   awayScore: number;
@@ -33,21 +34,26 @@ export type MatchRulesEvent =
   | { type: 'fulltime' }
   | { type: 'reset_kickoff'; kickoffTeam: TeamSide };
 
-export function computeDisplayMinute(half: 1 | 2, halfElapsedSeconds: number): number {
-  const clamped = Math.max(
-    0,
-    Math.min(MATCH_RULES_CONSTANTS.HALF_DURATION_SECONDS, halfElapsedSeconds),
-  );
-  const ratio = clamped / MATCH_RULES_CONSTANTS.HALF_DURATION_SECONDS;
+export function computeDisplayMinute(
+  half: 1 | 2,
+  halfElapsedSeconds: number,
+  halfDurationSeconds: number = MATCH_RULES_CONSTANTS.HALF_DURATION_SECONDS,
+): number {
+  const safeDuration = Math.max(1, halfDurationSeconds);
+  const clamped = Math.max(0, Math.min(safeDuration, halfElapsedSeconds));
+  const ratio = clamped / safeDuration;
   const halfMinutes = Math.floor(ratio * 45);
   return half === 1 ? halfMinutes : 45 + halfMinutes;
 }
 
-export function createMatchRulesState(): MatchRulesState {
+export function createMatchRulesState(
+  halfDurationSeconds: number = MATCH_RULES_CONSTANTS.HALF_DURATION_SECONDS,
+): MatchRulesState {
   return {
     phase: 'kickoff',
     half: 1,
     halfElapsedSeconds: 0,
+    halfDurationSeconds: Math.max(1, halfDurationSeconds),
     displayMinute: 0,
     homeScore: 0,
     awayScore: 0,
@@ -146,11 +152,12 @@ export function stepMatchRules(
   }
 
   if (state.phase === 'playing') {
+    const duration = state.halfDurationSeconds ?? MATCH_RULES_CONSTANTS.HALF_DURATION_SECONDS;
     state.halfElapsedSeconds += dt;
-    state.displayMinute = computeDisplayMinute(state.half, state.halfElapsedSeconds);
+    state.displayMinute = computeDisplayMinute(state.half, state.halfElapsedSeconds, duration);
 
-    if (state.halfElapsedSeconds >= MATCH_RULES_CONSTANTS.HALF_DURATION_SECONDS) {
-      state.halfElapsedSeconds = MATCH_RULES_CONSTANTS.HALF_DURATION_SECONDS;
+    if (state.halfElapsedSeconds >= duration) {
+      state.halfElapsedSeconds = duration;
       if (state.half === 1) {
         state.displayMinute = 45;
         state.phase = 'halftime';

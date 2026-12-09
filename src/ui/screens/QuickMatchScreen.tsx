@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Award, Play, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import { Activity, Award, Play, RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import {
   MatchEngine,
   type MatchHudSnapshot,
@@ -39,6 +39,8 @@ const INITIAL_HUD: MatchHudSnapshot = {
   ballSpeedKmh: 0,
   muted: false,
   fps: 60,
+  tacticalDebugEnabled: false,
+  tacticalSummary: null,
 };
 
 function getRatingColors(tier: RatingTier): {
@@ -266,6 +268,20 @@ export function QuickMatchScreen({ onExit }: QuickMatchScreenProps) {
             <span className="rounded border border-black/40 bg-[#141a21]/80 px-2 py-1 text-[11px] font-bold text-slate-200 tabular-nums shadow">
               {hud.fps} FPS
             </span>
+
+            <button
+              type="button"
+              onClick={() => engineRef.current?.toggleTacticalDebug()}
+              title="Alternar Raio-X Tático da IA (F3)"
+              className={`flex cursor-pointer items-center gap-1 rounded border px-2 py-1 text-xs font-extrabold shadow ${
+                hud.tacticalDebugEnabled
+                  ? 'border-[#38bdf8] bg-[#0c2638]/95 text-[#38bdf8]'
+                  : 'nss-btn text-[#1f2937]'
+              }`}
+            >
+              <Activity className="h-3.5 w-3.5" />
+              IA (F3)
+            </button>
 
             <button
               type="button"
@@ -560,6 +576,47 @@ export function QuickMatchScreen({ onExit }: QuickMatchScreenProps) {
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Painel compacto de Raio-X Tático (F3) */}
+      {hud.tacticalDebugEnabled && hud.tacticalSummary && (
+        <div className="pointer-events-none absolute bottom-20 left-3 w-64 rounded border border-[#38bdf8]/50 bg-[#0b131d]/90 p-2.5 font-mono text-[11px] text-slate-200 shadow-xl">
+          <div className="mb-1.5 flex items-center justify-between border-b border-white/10 pb-1">
+            <span className="font-bold text-[#38bdf8]">RAIO-X IA (F3)</span>
+            <span className="text-[10px] text-slate-400">
+              {hud.tacticalSummary.ballZone}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[10px]">
+            <span className="text-slate-400">Posse:</span>
+            <span className="text-right font-bold text-white">
+              {hud.tacticalSummary.possessionTeam === 'home'
+                ? hud.homeClub.shortName
+                : hud.tacticalSummary.possessionTeam === 'away'
+                  ? hud.awayClub.shortName
+                  : 'LIVRE'}
+            </span>
+            <span className="text-slate-400">Aglomeração:</span>
+            <span className="text-right font-bold text-amber-300">
+              {hud.tacticalSummary.crowdingPairs} pares
+            </span>
+            <span className="text-slate-400">Espaçamento:</span>
+            <span className="text-right font-bold text-slate-100">
+              {hud.tacticalSummary.homeSpreadM}m / {hud.tacticalSummary.awaySpreadM}m
+            </span>
+            <span className="text-slate-400">GK Vis / Casa:</span>
+            <span className="text-right font-bold text-[#38bdf8]">
+              {hud.tacticalSummary.awayGkIntent} / {hud.tacticalSummary.homeGkIntent}
+            </span>
+          </div>
+          <div className="mt-1.5 flex flex-wrap gap-1.5 border-t border-white/10 pt-1 text-[9px]">
+            <span className="text-[#facc15]">■ CARRY</span>
+            <span className="text-[#4ade80]">■ RUN/OVLP</span>
+            <span className="text-[#ef4444]">■ PRESS/TCK</span>
+            <span className="text-[#38bdf8]">■ COVER</span>
+            <span className="text-[#22d3ee]">■ PASSE</span>
           </div>
         </div>
       )}

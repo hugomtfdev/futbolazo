@@ -4,6 +4,19 @@ Registro cronológico das decisões, entregas e aprendizados da nossa dupla indi
 
 ---
 
+## [2026-12-09] — Sprint 2.7 (M1): Simulador Headless 11v11, Telemetria Futebolística & Raio-X Tático (`F3`)
+### Decisão Criativa & Arquitetural
+- Reestruturamos a reta final da gameplay na **Sprint 2.7 (M1–M6)** para atacar de frente movimentação arcade, pacote completo de animações 3D→2D (Mixamo/Blender), IA 3.0 espacial/Utility AI, Goleiro 3.0 e treinamento evolutivo/ML de parâmetros antes de abrir a Sprint 3 (Carreira).
+
+### Entregas Realizadas
+- **Núcleo Puro da Partida (`src/engine/match/matchSimulation.ts`, `src/engine/match/matchEngine.ts`, `src/engine/match/matchRules.ts`, `src/engine/ai/formations.ts`, `src/engine/ai/teammateAi.ts`, `src/engine/ai/opponentAi.ts`, `src/engine/match/setPieces.ts`):** Extraído `MatchSimulation` 100% desacoplado de DOM/Canvas/Áudio com suporte aos modos `human` (19 IA + usuário + 2 GKs) e `ai_vs_ai` (20 IA simétricos + 2 GKs, determinístico por `seed`); `MatchEngine` agora atua como wrapper fino de render, áudio e input consumindo `MatchSimEvent[]`.
+- **Telemetria Futebolística & Runner Headless (`src/engine/sim/matchMetrics.ts`, `src/engine/sim/headlessRunner.ts`, `tools/sim/runHeadlessSim.mjs`, `package.json`):** Novo comando `npm run sim:ai` rodando 10 partidas 11v11 completas em ~3.8s (~474× tempo real) com cálculo de gols, finalizações, precisão de passes, Save Rate dos goleiros, posse/bola livre, duração média de posse, aglomeração (*crowding*), `Arcade Quality Score (0–100)` e diagnóstico automático.
+  - **Baseline oficial medido (10 jogos IA vs IA):** `59.9/100` (`0.3` gols/jogo, `8.8%` precisão de passe, `96.8%` Save Rate dos goleiros, `58.3%` bola livre, `0.5s` duração média de posse) — confirmando numericamente os alvos prioritários de M2, M4 e M5.
+- **Raio-X Tático em Campo (`src/engine/ai/tacticalDebug.ts`, `src/engine/renderer/arenaRenderer.ts`, `src/ui/screens/QuickMatchScreen.tsx`):** Tecla **`F3`** (ou botão `IA (F3)` no topo) exibe vetores de intenção, badges de estado (`CARRY`, `PRESS`, `TACKLE`, `COVER`, `RUN_DEEP`, `RUN_BOX`, `OVERLAP`, `TRIANGLE`), linha de passe planejada com `%` de abertura/`LOB`, previsão na linha e cápsula de mergulho dos goleiros + mini painel de telemetria ao vivo.
+- **Testes:** 5 novos testes unitários em `tests/match/headlessSim.test.ts` (`87/87` passando) + `tsc -b && vite build` limpo.
+
+---
+
 ## [2026-12-09] — Sprint 2.6 (G4): IA do Goleiro 2.0 (Previsão Física, Cápsula de Mergulho, Encaixe/Reposição & Sweeper 1v1)
 ### Entregas Realizadas
 - **Previsão Física Real & Hitbox de Cápsula (`src/engine/ai/goalkeeper.ts`):** `predictBallAtLine` simula a trajetória real da bola até a linha do goleiro integrando efeito Magnus (com leitura humana parcial para que curvas fortes ainda enganem), gravidade, quique, topspin/backspin e altura `z` (evitando mergulhos inúteis em chutes por cima do travessão); `distanceToGoalkeeperHitbox` aplica hitbox de cápsula 2D assimétrica dos pés às mãos estendidas durante o mergulho.

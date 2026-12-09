@@ -13,6 +13,10 @@ import {
   type WallDummy,
 } from '@/engine/ai/goalkeeper';
 import { type MatchFieldActor } from '@/engine/ai/formations';
+import {
+  type ActorDebugIntent,
+  type TacticalDebugSnapshot,
+} from '@/engine/ai/tacticalDebug';
 import { type TeamSide } from '@/engine/match/matchRules';
 import { type SetPieceKind } from '@/engine/match/setPieces';
 import { type Vec2 } from '@/engine/physics/vector2';
@@ -105,6 +109,7 @@ export interface ArenaRenderState {
   netImpactBottomX?: number;
   passRequestTimer?: number;
   activeSetPiece?: ActiveSetPieceVisual | null;
+  tacticalDebug?: TacticalDebugSnapshot | null;
   celebrationTimer: number;
   particles: Particle[];
   callout: FloatingCallout | null;
@@ -267,6 +272,11 @@ export function renderArena(
 
   // 10. Partículas sutis
   drawParticles(ctx, state.particles);
+
+  // 10.2. Raio-X Tático da IA (F3 — vetores de intenção, linhas de passe, previsão e cápsula do goleiro)
+  if (state.tacticalDebug) {
+    drawTacticalDebugOverlay(ctx, state.tacticalDebug, ppm);
+  }
 
   ctx.restore();
 
@@ -1046,5 +1056,187 @@ function drawSportsCallout(
     ctx.fillText(callout.subtext, width / 2, bandY + 26);
   }
 
+  ctx.restore();
+}
+
+function getIntentColor(intent: ActorDebugIntent): string {
+  switch (intent) {
+    case 'CARRY':
+      return '#facc15';
+    case 'CHASE':
+      return '#fb923c';
+    case 'PRESS':
+      return '#f87171';
+    case 'TACKLE':
+      return '#ef4444';
+    case 'COVER':
+      return '#38bdf8';
+    case 'RUN_BOX':
+    case 'RUN_DEEP':
+    case 'OVERLAP':
+      return '#4ade80';
+    case 'TRIANGLE':
+      return '#a3e635';
+    case 'COMPACT':
+      return '#94a3b8';
+    case 'SET_PIECE':
+      return '#c084fc';
+    default:
+      return '#cbd5e1';
+  }
+}
+
+function drawTacticalDebugOverlay(
+  ctx: CanvasRenderingContext2D,
+  debug: TacticalDebugSnapshot,
+  ppm: number,
+): void {
+  ctx.save();
+
+  // 1. Vetores de intenção dos atletas de linha + linha de passe planejada do portador
+  for (const actor of debug.actors) {
+    const color = getIntentColor(actor.intent);
+
+    if (actor.target) {
+      const dist = Math.hypot(actor.target.x - actor.x, actor.target.y - actor.y);
+      if (dist > 0.6) {
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = actor.urgentRun ? 0.72 : 0.34;
+        ctx.lineWidth = actor.urgentRun ? 0.1 : 0.065;
+        ctx.setLineDash(actor.urgentRun ? [] : [0.35, 0.3]);
+        ctx.beginPath();
+        ctx.moveTo(actor.x, actor.y);
+        ctx.lineTo(actor.target.x, actor.target.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(actor.target.x, actor.target.y, actor.urgentRun ? 0.2 : 0.13, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    if (actor.intent === 'CARRY' && actor.plannedPassTarget) {
+      ctx.globalAlpha = 0.92;
+      ctx.strokeStyle = actor.plannedPassLob ? '#c084fc' : '#22d3ee';
+      ctx.lineWidth = 0.14;
+      ctx.setLineDash([0.5, 0.3]);
+      ctx.beginPath();
+      ctx.moveTo(actor.x, actor.y);
+      ctx.lineTo(actor.plannedPassTarget.x, actor.plannedPassTarget.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const midX = (actor.x + actor.plannedPassTarget.x) * 0.5;
+      const midY = (actor.y + actor.plannedPassTarget.y) * 0.5;
+      const pct =
+        actor.plannedPassOpenness !== null
+          ? `${Math.round(actor.plannedPassOpenness * 100)}%`
+          : '';
+      const passTag = actor.plannedPassLob ? `LOB ${pct}` : `PAS ${pct}`;
+      drawWorldDebugBadge(
+        ctx,
+        midX,
+        midY,
+        ppm,
+        passTag,
+        actor.plannedPassLob ? '#c084fc' : '#22d3ee',
+      );
+    }
+
+    // Badge de estado acima do atleta
+    ctx.globalAlpha = 1;
+    const tag = `${actor.role}:${actor.intent}`;
+    drawWorldDebugBadge(ctx, actor.x, actor.y - 2.25, ppm, tag, color);
+  }
+
+  // 2. Diagnóstico dos dois goleiros (previsão na linha + cápsula de mergulho + estado)
+  for (const gk of debug.goalkeepers) {
+    const gkColor =
+      gk.intent === 'DIVE'
+        ? '#38bdf8'
+        : gk.intent === 'SWEEPER'
+          ? '#f97316'
+          : gk.intent === 'HOLD'
+            ? '#4ade80'
+            : '#e2e8f0';
+
+    if (gk.diveCapsule) {
+      const c = gk.diveCapsule;
+      ctx.globalAlpha = 0.72;
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = c.radius * 2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(c.ax, c.ay);
+      ctx.lineTo(c.bx, c.by);
+      ctx.stroke();
+      ctx.lineCap = 'butt';
+    }
+
+    if (gk.prediction) {
+      const predY = gk.y;
+      const predX = gk.prediction.x;
+      ctx.globalAlpha = 0.9;
+      ctx.strokeStyle = gk.prediction.onTarget ? '#f43f5e' : '#94a3b8';
+      ctx.lineWidth = 0.12;
+      ctx.beginPath();
+      ctx.moveTo(predX - 0.35, predY - 0.35);
+      ctx.lineTo(predX + 0.35, predY + 0.35);
+      ctx.moveTo(predX + 0.35, predY - 0.35);
+      ctx.lineTo(predX - 0.35, predY + 0.35);
+      ctx.stroke();
+      drawWorldDebugBadge(
+        ctx,
+        predX,
+        predY + (gk.side === 'top' ? 1.05 : -1.05),
+        ppm,
+        `t=${gk.prediction.time.toFixed(2)}s z=${gk.prediction.z.toFixed(1)}m`,
+        gk.prediction.onTarget ? '#fb7185' : '#cbd5e1',
+      );
+    }
+
+    ctx.globalAlpha = 1;
+    drawWorldDebugBadge(
+      ctx,
+      gk.x,
+      gk.y + (gk.side === 'top' ? -1.9 : 1.7),
+      ppm,
+      `GK:${gk.intent}`,
+      gkColor,
+    );
+  }
+
+  ctx.restore();
+}
+
+function drawWorldDebugBadge(
+  ctx: CanvasRenderingContext2D,
+  worldX: number,
+  worldY: number,
+  ppm: number,
+  text: string,
+  accentColor: string,
+): void {
+  ctx.save();
+  ctx.translate(worldX, worldY);
+  ctx.scale(1 / ppm, 1 / ppm);
+  ctx.font = '700 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  const metrics = ctx.measureText(text);
+  const padX = 4;
+  const w = metrics.width + padX * 2;
+  const h = 14;
+
+  ctx.fillStyle = 'rgba(10, 15, 22, 0.82)';
+  ctx.fillRect(-w / 2, -h / 2, w, h);
+  ctx.strokeStyle = accentColor;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(-w / 2, -h / 2, w, h);
+
+  ctx.fillStyle = accentColor;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 0, 0.5);
   ctx.restore();
 }
