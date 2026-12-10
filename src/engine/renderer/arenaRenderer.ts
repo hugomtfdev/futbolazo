@@ -635,6 +635,19 @@ function drawMatchFieldActor(
     const jumpZ = Math.sin(progress * Math.PI) * 0.92;
     jumpLiftY = jumpZ * PROJECTION_25D.Z_LIFT;
   }
+  if (actor.tackleTimer > 0 && actor.tackleKind === 'slide') {
+    const alpha = Math.min(1, actor.tackleTimer / 0.36);
+    ctx.save();
+    ctx.strokeStyle = `rgba(224, 242, 254, ${alpha * 0.78})`;
+    ctx.lineWidth = 0.38;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(actor.x - actor.tackleDirX * 1.4, actor.y - actor.tackleDirY * 1.4);
+    ctx.lineTo(actor.x + actor.tackleDirX * 0.4, actor.y + actor.tackleDirY * 0.4);
+    ctx.stroke();
+    ctx.lineCap = 'butt';
+    ctx.restore();
+  }
   drawCastShadow(ctx, actor.x, actor.y, 0.46, 0.27, 1.72);
   const speed = Math.hypot(actor.vx, actor.vy);
   const dir8 = actor.facingDir8 ?? angleToDir8(actor.facing);
@@ -647,6 +660,8 @@ function drawMatchFieldActor(
       kickAnimKind: actor.kickAnimKind,
       firstTouchTimer: actor.firstTouchTimer,
       headerJumpTimer: actor.headerJumpTimer,
+      tackleTimer: actor.tackleTimer,
+      tackleKind: actor.tackleKind,
       time: time + actor.jerseyNumber * 0.19,
     },
   );
@@ -713,9 +728,9 @@ function drawGoalkeeper(
       const runFrame = Math.floor(gk.animPhase * 0.9) % 6;
       drawAthleteSprite(ctx, kit, runDir8, 'run', runFrame, gk.x, gk.y, 1.04);
     } else if (gkSpeed > 0.65) {
-      const jockeyDir8 = angleToDir8(gk.facing);
-      const jockeyFrame = Math.floor(gk.animPhase * 0.75) % 4;
-      drawAthleteSprite(ctx, kit, jockeyDir8, 'jockey', jockeyFrame, gk.x, gk.y, 1.04);
+      const jogDir8 = angleToDir8(gk.facing);
+      const jogFrame = Math.floor(gk.animPhase * 0.9) % 6;
+      drawAthleteSprite(ctx, kit, jogDir8, 'jog', jogFrame, gk.x, gk.y, 1.04);
     } else {
       const readyDir8 = angleToDir8(gk.facing);
       drawAthleteSprite(ctx, kit, readyDir8, 'gk_ready', 0, gk.x, gk.y, 1.04);
@@ -728,7 +743,14 @@ function drawGoalkeeper(
 
   if (dedicatedSlice) {
     // Todas as ações do goleiro compartilham exatamente a mesma escala ortográfica (3.15m x 2.45m * 1.09)
+    let diveLiftY = 0;
     if (gk.diving) {
+      const diveProg =
+        1 - Math.max(0, Math.min(1, gk.diveTimer / Math.max(0.01, gk.diveDuration)));
+      if (gk.diveHeightMode === 'high') {
+        // Ponte aérea: goleiro salta visivelmente em altura para alcançar chutes na gaveta!
+        diveLiftY = Math.sin(diveProg * Math.PI) * 0.95 * PROJECTION_25D.Z_LIFT;
+      }
       drawCastShadow(ctx, gk.x + gk.diveDirX * 0.15, gk.y + 0.14, 1.05, 0.34, 0.85);
     } else {
       drawCastShadow(ctx, gk.x, gk.y, 0.48, 0.28, 1.76);
@@ -742,7 +764,7 @@ function drawGoalkeeper(
       dedicatedSlice.sw,
       dedicatedSlice.sh,
       gk.x - drawW / 2,
-      gk.y - drawH * 0.68,
+      gk.y - diveLiftY - drawH * 0.68,
       drawW,
       drawH,
     );
@@ -786,23 +808,7 @@ function drawPlayer(
   kit: KitPalette = KIT_PLAYER_TRAINING,
   time = 0,
 ): void {
-  // Feedback diegético no chão: Proteção Corporal (C), Finta/Corte Seco e Bote em Pé vs Carrinho
-  if (player.isShielding) {
-    ctx.save();
-    ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
-    ctx.lineWidth = 0.14;
-    ctx.beginPath();
-    ctx.arc(
-      player.x,
-      player.y + 0.08,
-      0.95,
-      player.facing + Math.PI * 0.45,
-      player.facing + Math.PI * 1.55,
-    );
-    ctx.stroke();
-    ctx.restore();
-  }
-
+  // Feedback diegético no chão: Finta/Corte Seco e Bote em Pé vs Carrinho
   if (player.feintTimer > 0) {
     const alpha = Math.min(1, player.feintTimer / PLAYER_CONSTANTS.FEINT_DURATION);
     ctx.save();

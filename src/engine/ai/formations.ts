@@ -58,6 +58,12 @@ export interface MatchFieldActor {
   headerJumpTimer: number;
   holdBallTimer: number;
   tackleImmunityTimer: number;
+  /** Bote em pé ou carrinho deslizante ativo da IA */
+  tackleTimer: number;
+  tackleKind: 'stand' | 'slide';
+  tackleCooldown: number;
+  tackleDirX: number;
+  tackleDirY: number;
 }
 
 interface FormationSlot {
@@ -154,6 +160,11 @@ function createActorFromSlot(team: TeamSide, slot: FormationSlot): MatchFieldAct
     headerJumpTimer: 0,
     holdBallTimer: 0,
     tackleImmunityTimer: 0,
+    tackleTimer: 0,
+    tackleKind: 'stand',
+    tackleCooldown: 0,
+    tackleDirX: 0,
+    tackleDirY: 0,
   };
 }
 
@@ -245,6 +256,11 @@ export function resetActorsToKickoff(
     actor.headerJumpTimer = 0;
     actor.holdBallTimer = 0;
     actor.tackleImmunityTimer = 0;
+    actor.tackleTimer = 0;
+    actor.tackleKind = 'stand';
+    actor.tackleCooldown = 0;
+    actor.tackleDirX = 0;
+    actor.tackleDirY = 0;
   }
 }
 

@@ -1,0 +1,158 @@
+import { describe, expect, it } from 'vitest';
+import { PITCH } from '@/engine/match/pitch';
+import { createBall, kickBall, stepBallPhysics } from '@/engine/physics/ball';
+import {
+  buildLobPassParams,
+  buildPassParams,
+  buildShotParams,
+  createPlayer,
+} from '@/engine/match/player';
+import { createGoalkeeper, GK_CONSTANTS, stepGoalkeeper } from '@/engine/ai/goalkeeper';
+import { createMatchFieldActors } from '@/engine/ai/formations';
+import { createPassRequestState } from '@/engine/ai/teammateAi';
+import { MatchAiCoordinator } from '@/engine/ai/teamAi3';
+
+describe('Polimento de Gameplay — Carrinhos IA, Faltas (BallImpact), Goleiro Aéreo & Passes', () => {
+  it('permite escolher altura e curva pelo ponto de impacto clicado na bola (ballImpact)', () => {
+    const player = createPlayer(PITCH.centerX, 22);
+    const aim = { x: PITCH.centerX, y: 0 };
+
+    const highShot = buildShotParams(player, aim, 0.75, 0, 'normal', { x: 0, y: 0.85 });
+    const lowShot = buildShotParams(player, aim, 0.75, 0, 'normal', { x: 0, y: -0.85 });
+    const curveRight = buildShotParams(player, aim, 0.75, 0, 'normal', { x: -0.8, y: 0.2 });
+    const curveLeft = buildShotParams(player, aim, 0.75, 0, 'normal', { x: 0.8, y: 0.2 });
+
+    expect(highShot.loft).toBeGreaterThan(lowShot.loft + 4.0);
+    expect(lowShot.topspin).toBeGreaterThan(0.3);
+    expect(curveRight.spin).toBeGreaterThan(0.5);
+    expect(curveLeft.spin).toBeLessThan(-0.5);
+  });
+
+  it('goleiro em DIVE_HIGH alcança chutes altos na faixa da gaveta (até o travessão 2.44m)', () => {
+    expect(GK_CONSTANTS.MAX_SAVE_HEIGHT).toBeGreaterThanOrEqual(PITCH.goalHeight);
+
+    const gk = createGoalkeeper('top');
+    // Chute alto da entrada da meia-lua chegando na gaveta (z ~ 2.15m, igual ao cenário da imagem)
+    const highCornerBall = createBall(PITCH.centerX, 20);
+    kickBall(highCornerBall, {
+      direction: { x: -0.11, y: -1 },
+      speed: 25,
+      loft: 8.6,
+      spin: 0,
+    });
+
+    let sawHighDive = false;
+    let saved = false;
+    for (let i = 0; i < 80; i++) {
+      stepBallPhysics(highCornerBall, 1 / 60);
+      const res = stepGoalkeeper(gk, highCornerBall, 1 / 60, {
+        allowCatchAndDistribute: true,
+      });
+      if (gk.diving && gk.diveHeightMode === 'high') sawHighDive = true;
+      if (res.saved) {
+        saved = true;
+        break;
+      }
+      if (highCornerBall.inGoal !== null) break;
+    }
+
+    expect(sawHighDive).toBe(true);
+    expect(saved).toBe(true);
+  });
+
+  it('goleiro permanece no meio (sem pular para o lado) e defende chute forte e alto no centro do gol', () => {
+    const gk = createGoalkeeper('top');
+    const centerRocket = createBall(PITCH.centerX + 0.12, 18);
+    kickBall(centerRocket, {
+      direction: { x: 0, y: -1 },
+      speed: 31,
+      loft: 6.4,
+      spin: 0,
+    });
+
+    let doveSideways = false;
+    let saved = false;
+    for (let i = 0; i < 65; i++) {
+      stepBallPhysics(centerRocket, 1 / 60);
+      const res = stepGoalkeeper(gk, centerRocket, 1 / 60, {
+        allowCatchAndDistribute: true,
+      });
+      if (gk.diving) doveSideways = true;
+      if (res.saved) {
+        saved = true;
+        break;
+      }
+      if (centerRocket.inGoal !== null) break;
+    }
+
+    expect(doveSideways).toBe(false);
+    expect(saved).toBe(true);
+  });
+
+  it('passes do usuário têm força real física e elevação natural em lançamentos longos e tecla X', () => {
+    const player = createPlayer(20, 60);
+    const shortAssist = {
+      id: 'home-LCM',
+      x: 34,
+      y: 52,
+      vx: 0,
+      vy: 0,
+      leadX: 34,
+      leadY: 52,
+      dist: 16,
+    };
+
+    const firmPass = buildPassParams(player, { x: 34, y: 52 }, 0, 0.85, shortAssist);
+    expect(firmPass.speed).toBeGreaterThan(26);
+    expect(firmPass.loft).toBeGreaterThan(1.5); // carga alta eleva naturalmente
+
+    const lowQuickPass = buildPassParams(player, { x: 34, y: 52 }, 0, 0.25, shortAssist);
+    expect(lowQuickPass.speed).toBeGreaterThan(20);
+    expect(lowQuickPass.loft).toBeLessThan(0.5);
+
+    const lobPass = buildLobPassParams(player, { x: 52, y: 35 }, 0, null);
+    expect(lobPass.speed).toBeGreaterThan(24);
+    expect(lobPass.loft).toBeGreaterThan(6.5);
+  });
+
+  it('bots defensores da IA disparam carrinhos deslizantes (tackle_slide) quando fecham no portador', () => {
+    const actors = createMatchFieldActors(false);
+    const player = createPlayer(34, 52);
+    player.hasBall = true;
+    player.vx = 0;
+    player.vy = -5.2;
+    const ball = createBall(34, 51.2);
+
+    // Posiciona o volante adversário a ~2.2m na diagonal pronto para dar o carrinho
+    const defender = actors.find((a) => a.team === 'away' && a.role === 'RCM')!;
+    defender.x = 35.6;
+    defender.y = 50.2;
+    defender.vx = -3.0;
+    defender.vy = 1.5;
+
+    const coordinator = new MatchAiCoordinator();
+    let startedSlide = false;
+
+    for (let i = 0; i < 20; i++) {
+      coordinator.step({
+        actors,
+        player,
+        ball,
+        passRequest: createPassRequestState(),
+        dt: 1 / 60,
+        gkHasBall: null,
+        awayGoalkeeperPos: { x: 34, y: 2 },
+        homeGoalkeeperPos: { x: 34, y: 103 },
+        userTackleAttempt: false,
+        aiOnly: false,
+        lastTouchTeam: 'home',
+      });
+      if (actors.some((a) => a.team === 'away' && a.tackleTimer > 0 && a.tackleKind === 'slide')) {
+        startedSlide = true;
+        break;
+      }
+    }
+
+    expect(startedSlide).toBe(true);
+  });
+});

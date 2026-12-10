@@ -7,7 +7,7 @@ import {
 } from '@/engine/physics/locomotion';
 import { createMatchFieldActors } from '@/engine/ai/formations';
 import { stepOpponentAi } from '@/engine/ai/opponentAi';
-import { createPlayer, PLAYER_CONSTANTS, stepPlayer } from '@/engine/match/player';
+import { createPlayer, stepPlayer } from '@/engine/match/player';
 import { angleToDir8Hysteresis } from '@/engine/renderer/animator';
 
 describe('M2 — Locomoção Atlética, Condução Física IA, Finta, Proteção & Carrinho', () => {
@@ -129,38 +129,28 @@ describe('M2 — Locomoção Atlética, Condução Física IA, Finta, Proteção
     expect(player.hasBall).toBe(true);
   });
 
-  it('ativa proteção corporal (C) virando de costas para o marcador e bloqueando desarme', () => {
+  it('mantém isShielding desativado após remoção da habilidade da tecla C', () => {
     const player = createPlayer(34, 50);
     player.hasBall = true;
-    player.facing = -Math.PI / 2;
     const ball = createBall(34, 49.3);
 
-    // Marcador está ao Norte (y = 48.2): segurar C vira o portador para o Sul (costas pro marcador)
-    for (let i = 0; i < 25; i++) {
-      stepPlayer(
-        player,
-        ball,
-        {
-          moveX: 0,
-          moveY: -1,
-          sprint: true,
-          shield: true,
-          nearestThreatPos: { x: 34, y: 48.2 },
-          aimWorld: { x: 34, y: 0 },
-          chargingShot: false,
-          releaseShot: false,
-          quickPass: false,
-          curveSetting: 0,
-        },
-        1 / 60,
-      );
-    }
-
-    expect(player.isShielding).toBe(true);
-    expect(Math.hypot(player.vx, player.vy)).toBeLessThanOrEqual(
-      PLAYER_CONSTANTS.SHIELD_SPEED + 0.25,
+    stepPlayer(
+      player,
+      ball,
+      {
+        moveX: 0,
+        moveY: -1,
+        sprint: true,
+        aimWorld: { x: 34, y: 0 },
+        chargingShot: false,
+        releaseShot: false,
+        quickPass: false,
+        curveSetting: 0,
+      },
+      1 / 60,
     );
-    expect(player.facing).toBeGreaterThan(0.5); // virou para o Sul protegendo a bola
+
+    expect(player.isShielding).toBe(false);
   });
 
   it('diferencia bote em pé de carrinho deslizante com maior alcance e fase de recuperação', () => {

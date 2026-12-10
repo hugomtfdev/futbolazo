@@ -132,10 +132,10 @@ export function resolvePlayerAnim(
     return { action: 'receive', frame };
   }
 
-  // 5. Postura defensiva lateral (jockey — 4 frames)
+  // 5. Pressão / marcação em movimento: usa corrida (`run`) ou trote (`jog`) em vez da pose agachada de goleiro
   if (context?.gait === 'jockey' && speed > 0.35) {
-    const frame = Math.floor(stridePhase * 1.25) % 4;
-    return { action: 'jockey', frame };
+    const frame = Math.floor(stridePhase * 1.45) % 6;
+    return { action: speed >= 3.4 ? 'run' : 'jog', frame };
   }
 
   // 6. Trote / condução controlada (jog — 6 frames) vs Corrida/Sprint (run — 6 frames)

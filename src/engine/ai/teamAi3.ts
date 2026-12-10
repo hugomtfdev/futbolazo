@@ -33,6 +33,7 @@ import {
   stepActorLocomotion,
   stepActorPhysicalDribble,
 } from '@/engine/physics/locomotion';
+import { angleToDir8 } from '@/engine/renderer/animator';
 import { distance, normalize, type Vec2 } from '@/engine/physics/vector2';
 import { angleToDir8Hysteresis } from '@/engine/renderer/animator';
 
@@ -180,6 +181,12 @@ export class MatchAiCoordinator {
       }
       if (actor.headerJumpTimer > 0) {
         actor.headerJumpTimer = Math.max(0, actor.headerJumpTimer - dt);
+      }
+      if (actor.tackleCooldown > 0) {
+        actor.tackleCooldown = Math.max(0, actor.tackleCooldown - dt);
+      }
+      if (actor.tackleTimer > 0) {
+        actor.tackleTimer = Math.max(0, actor.tackleTimer - dt);
       }
       // Garante que bots sem bola nunca fiquem travados em pose de 'receive' após passar ou perder a posse
       if (!actor.hasBall) {
@@ -557,124 +564,195 @@ export class MatchAiCoordinator {
         }
       }
 
-      // Se o usuário acabou de executar uma finta/corte seco, desacelera brevemente o marcador direto!
-      const fooledByUserFeint =
+      // Se o bot está no meio de um carrinho deslizante, mantém o deslize físico real na grama
+      if (actor.tackleTimer > 0 && actor.tackleKind === 'slide') {
+        const progress = 1 - Math.min(1, actor.tackleTimer / 0.36);
+        const slideSpeed = 9.4 * (1 - progress * 0.72);
+        actor.vx = actor.tackleDirX * slideSpeed;
+        actor.vy = actor.tackleDirY * slideSpeed;
+        actor.x = clamp(actor.x + actor.vx * dt, 0.5, PITCH.width - 0.5);
+        actor.y = clamp(actor.y + actor.vy * dt, 0.5, PITCH.height - 0.5);
+        actor.gait = 'slide';
+        actor.facing = Math.atan2(actor.tackleDirY, actor.tackleDirX);
+        actor.facingDir8 = angleToDir8(actor.facing);
+      } else {
+        // Se o usuário acabou de executar uma finta/corte seco, desacelera brevemente o marcador direto!
+        const fooledByUserFeint =
+          !aiOnly &&
+          userHasBallNow &&
+          actor.team === 'away' &&
+          (assignment.role === 'PRESSER' || assignment.role === 'TACKLER') &&
+          player.feintTimer > 0;
+
+        stepActorLocomotion(
+          actor,
+          {
+            x: clamp(tx, 1.8, PITCH.width - 1.8),
+            y: clamp(ty, 2.0, PITCH.height - 2.0),
+          },
+          dt,
+          {
+            sprint: assignment.sprint && !fooledByUserFeint,
+            jockey: assignment.jockey || fooledByUserFeint,
+            lookAt: assignment.lookAt,
+            speedMultiplier: fooledByUserFeint ? 0.62 : 1.0,
+          },
+        );
+      }
+
+      // 6B. Tentativa de desarme (bote em pé ou carrinho deslizante agressivo) sobre portador adversário
+      const isPressingOrTackling =
+        assignment.role === 'TACKLER' || assignment.role === 'PRESSER';
+      const fooledNow =
         !aiOnly &&
         userHasBallNow &&
         actor.team === 'away' &&
-        (assignment.role === 'PRESSER' || assignment.role === 'TACKLER') &&
+        isPressingOrTackling &&
         player.feintTimer > 0;
 
-      stepActorLocomotion(
-        actor,
-        {
-          x: clamp(tx, 1.8, PITCH.width - 1.8),
-          y: clamp(ty, 2.0, PITCH.height - 2.0),
-        },
-        dt,
-        {
-          sprint: assignment.sprint && !fooledByUserFeint,
-          jockey: assignment.jockey || fooledByUserFeint,
-          lookAt: assignment.lookAt,
-          speedMultiplier: fooledByUserFeint ? 0.62 : 1.0,
-        },
-      );
-
-      // 6B. Tentativa de desarme do TACKLER sobre portador adversário (usuário ou IA)
       if (
         !result.kicked &&
         result.tackledBy === null &&
-        assignment.role === 'TACKLER' &&
-        assignment.commitTackle &&
-        !fooledByUserFeint &&
+        isPressingOrTackling &&
+        !fooledNow &&
         gkHasBall === null &&
         ball.inGoal === null
       ) {
-        if (userHasBallNow && actor.team === 'away') {
-          const shielded =
-            isBodyShieldingBall(player, ball, actor) || player.isShielding;
-          const postDist = distance(actor, player);
-          const distToBall = distance(actor, ball);
+        const targetVictim =
+          userHasBallNow && actor.team === 'away'
+            ? {
+                isUser: true as const,
+                x: player.x,
+                y: player.y,
+                vx: player.vx,
+                vy: player.vy,
+                facing: player.facing,
+                immune: player.kickCooldown > 0,
+              }
+            : aiCarrier && aiCarrier.team !== actor.team
+              ? {
+                  isUser: false as const,
+                  x: aiCarrier.x,
+                  y: aiCarrier.y,
+                  vx: aiCarrier.vx,
+                  vy: aiCarrier.vy,
+                  facing: aiCarrier.facing,
+                  immune: aiCarrier.tackleImmunityTimer > 0,
+                }
+              : null;
 
-          // Bote adversário por trás ou atropelando proteção corporal sem tocar na bola -> Falta (ou Pênalti na área!)
-          if (allowFouls && player.kickCooldown <= 0) {
-            const foulCheck = isRecklessTackleFoul({
-              tackler: actor,
-              victim: player,
-              ball,
-              tackleKind: 'stand',
-              victimShielding: shielded,
-            });
-            if (foulCheck.foul) {
-              result.foul = {
-                offendingTeam: 'away',
-                victimIsUser: true,
-                spot: { x: player.x, y: player.y },
-                severe: foulCheck.severe,
-              };
-              return result;
+        if (targetVictim && !targetVictim.immune) {
+          const postDist = distance(actor, targetVictim);
+          const distToBall = distance(actor, ball);
+          const ownPenaltyY =
+            actor.team === 'away'
+              ? actor.y <= PITCH.penaltyAreaDepth + 1.0
+              : actor.y >= PITCH.height - PITCH.penaltyAreaDepth - 1.0;
+          const inOwnBox =
+            ownPenaltyY && Math.abs(actor.x - PITCH.centerX) <= PITCH.penaltyAreaWidth * 0.52;
+
+          // Gatilho de CARRINHO DESLIZANTE (tackle_slide) da IA:
+          // Mais agressivo no meio/laterais; na própria área só se a bola estiver claramente acessível
+          const canStartSlide =
+            actor.tackleTimer <= 0 &&
+            actor.tackleCooldown <= 0 &&
+            actor.kickCooldown <= 0 &&
+            actor.stamina >= 18 &&
+            postDist >= 1.35 &&
+            postDist <= 2.95 &&
+            (assignment.commitTackle || postDist <= 2.35) &&
+            (!inOwnBox || distToBall <= 2.15);
+
+          if (canStartSlide) {
+            const aimX = ball.x + targetVictim.vx * 0.14 - actor.x;
+            const aimY = ball.y + targetVictim.vy * 0.14 - actor.y;
+            const dir = normalize({ x: aimX, y: aimY });
+            if (dir.x !== 0 || dir.y !== 0) {
+              actor.tackleTimer = 0.36;
+              actor.tackleKind = 'slide';
+              actor.tackleCooldown = inOwnBox ? 1.85 : 1.35;
+              actor.tackleDirX = dir.x;
+              actor.tackleDirY = dir.y;
+              actor.stamina = Math.max(0, actor.stamina - 10);
+              actor.facing = Math.atan2(dir.y, dir.x);
+              actor.facingDir8 = angleToDir8(actor.facing);
+              actor.gait = 'slide';
             }
           }
 
-          const canReach =
-            (!shielded && postDist <= AI3_CONSTANTS.TACKLE_RANGE_VS_USER) ||
-            (!player.isShielding && distToBall <= 0.74);
+          const isSliding = actor.tackleTimer > 0 && actor.tackleKind === 'slide';
+          const shielded = isBodyShieldingBall(targetVictim, ball, actor);
 
-          if (player.kickCooldown <= 0 && canReach) {
-            player.hasBall = false;
-            player.firstTouchTimer = 0;
-            player.isCharging = false;
-            player.chargeTime = 0;
-            player.kickCooldown = 0.65;
-            actor.hasBall = true;
-            actor.holdBallTimer = 0;
-            actor.tackleImmunityTimer = AI3_CONSTANTS.TACKLE_IMMUNITY_SECONDS;
-            applyActorFirstTouch(actor, ball);
-            aiCarrier = actor;
-            result.carrierTeam = 'away';
-            result.carrierId = actor.id;
-            result.tackledBy = 'away';
-          }
-        } else if (aiCarrier && aiCarrier.team !== actor.team) {
-          const shielded = isBodyShieldingBall(aiCarrier, ball, actor);
-          const postDist = distance(actor, aiCarrier);
-          const distToBall = distance(actor, ball);
-
-          if (allowFouls && aiCarrier.tackleImmunityTimer <= 0) {
+          // Checagem de falta em bote em pé ou carrinho imprudente por trás / sem tocar na bola
+          if (allowFouls && (assignment.commitTackle || isSliding)) {
             const foulCheck = isRecklessTackleFoul({
               tackler: actor,
-              victim: aiCarrier,
+              victim: targetVictim,
               ball,
-              tackleKind: 'stand',
+              tackleKind: isSliding ? 'slide' : 'stand',
               victimShielding: shielded,
             });
             if (foulCheck.foul) {
               result.foul = {
                 offendingTeam: actor.team,
-                victimIsUser: false,
-                spot: { x: aiCarrier.x, y: aiCarrier.y },
+                victimIsUser: targetVictim.isUser,
+                spot: { x: targetVictim.x, y: targetVictim.y },
                 severe: foulCheck.severe,
               };
               return result;
             }
           }
 
+          const reachDist = isSliding
+            ? 1.58
+            : targetVictim.isUser
+              ? AI3_CONSTANTS.TACKLE_RANGE_VS_USER
+              : AI3_CONSTANTS.TACKLE_RANGE_VS_AI;
+          const ballReach = isSliding ? 1.24 : 0.78;
           const canReach =
-            (!shielded && postDist <= AI3_CONSTANTS.TACKLE_RANGE_VS_AI) ||
-            distToBall <= 0.75;
+            (assignment.commitTackle || isSliding) &&
+            ((!shielded && postDist <= reachDist) || distToBall <= ballReach);
 
-          if (aiCarrier.tackleImmunityTimer <= 0 && canReach) {
-            aiCarrier.hasBall = false;
-            aiCarrier.holdBallTimer = 0;
-            aiCarrier.kickCooldown = 0.78;
-            actor.hasBall = true;
-            actor.holdBallTimer = 0;
-            actor.tackleImmunityTimer = AI3_CONSTANTS.TACKLE_IMMUNITY_SECONDS;
-            applyActorFirstTouch(actor, ball);
-            aiCarrier = actor;
-            result.carrierTeam = actor.team;
-            result.carrierId = actor.id;
-            result.tackledBy = actor.team;
+          if (canReach) {
+            if (!isSliding) {
+              actor.tackleTimer = 0.22;
+              actor.tackleKind = 'stand';
+              actor.tackleCooldown = 0.65;
+            }
+            if (targetVictim.isUser) {
+              player.hasBall = false;
+              player.firstTouchTimer = 0;
+              player.isCharging = false;
+              player.chargeTime = 0;
+              player.kickCooldown = isSliding ? 0.78 : 0.65;
+            } else if (aiCarrier) {
+              aiCarrier.hasBall = false;
+              aiCarrier.holdBallTimer = 0;
+              aiCarrier.kickCooldown = isSliding ? 0.88 : 0.78;
+            }
+
+            if (isSliding) {
+              // Carrinho limpo espirra a bola para longe do portador!
+              const pokeDir =
+                actor.tackleDirX !== 0 || actor.tackleDirY !== 0
+                  ? { x: actor.tackleDirX, y: actor.tackleDirY }
+                  : normalize({ x: ball.x - actor.x, y: ball.y - actor.y });
+              ball.vx = pokeDir.x * 10.2;
+              ball.vy = pokeDir.y * 10.2;
+              ball.vz = 1.25;
+              actor.hasBall = false;
+              aiCarrier = null;
+              result.tackledBy = actor.team;
+            } else {
+              actor.hasBall = true;
+              actor.holdBallTimer = 0;
+              actor.tackleImmunityTimer = AI3_CONSTANTS.TACKLE_IMMUNITY_SECONDS;
+              applyActorFirstTouch(actor, ball);
+              aiCarrier = actor;
+              result.carrierTeam = actor.team;
+              result.carrierId = actor.id;
+              result.tackledBy = actor.team;
+            }
           }
         }
       }

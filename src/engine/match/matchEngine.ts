@@ -1,6 +1,7 @@
 import { PITCH } from '@/engine/match/pitch';
 import {
   PLAYER_CONSTANTS,
+  type BallImpactPoint,
   type ShotStyle,
 } from '@/engine/match/player';
 import {
@@ -48,6 +49,7 @@ export interface MatchHudSnapshot {
   stamina: number;
   curveSetting: number;
   shotStyle: ShotStyle;
+  ballImpact: BallImpactPoint;
   ballSpeedKmh: number;
   muted: boolean;
   fps: number;
@@ -134,6 +136,7 @@ export class MatchEngine {
   private cameraLookAheadY = 0;
   private curveSetting = 0;
   private shotStyle: ShotStyle = 'normal';
+  private ballImpact: BallImpactPoint = { x: 0, y: 0.25 };
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -226,6 +229,23 @@ export class MatchEngine {
   }
 
   public resetCurve(): void {
+    this.curveSetting = 0;
+    this.ballImpact = { x: 0, y: this.ballImpact.y };
+    this.emitHud();
+  }
+
+  public setBallImpact(impact: BallImpactPoint): void {
+    this.ballImpact = {
+      x: Math.max(-1, Math.min(1, impact.x)),
+      y: Math.max(-1, Math.min(1, impact.y)),
+    };
+    this.curveSetting = Number((-this.ballImpact.x).toFixed(2));
+    this.emitHud();
+  }
+
+  public resetBallImpact(): void {
+    const isFreeKick = this.sim.activeSetPiece?.kind === 'free_kick';
+    this.ballImpact = { x: 0, y: isFreeKick ? 0.25 : 0 };
     this.curveSetting = 0;
     this.emitHud();
   }
@@ -324,11 +344,16 @@ export class MatchEngine {
       lobPass: this.pendingLobPass,
       knockOn: this.pendingKnockOn,
       skillCut: this.pendingSkillCut,
-      shield: this.keys.has('KeyC'),
       tackleLunge: this.pendingUserTackle,
       slideTackle: this.pendingUserSlideTackle,
       shotStyle: this.getEffectiveShotStyle(),
       curveSetting: this.curveSetting,
+      ballImpact:
+        this.sim.activeSetPiece?.userIsTaker &&
+        (this.sim.activeSetPiece.kind === 'free_kick' ||
+          this.sim.activeSetPiece.kind === 'penalty')
+          ? this.ballImpact
+          : null,
       earlySetPieceRequest: this.pendingEarlySetPiece,
     });
 
@@ -764,6 +789,7 @@ export class MatchEngine {
       stamina: Math.round(this.sim.player.stamina),
       curveSetting: this.curveSetting,
       shotStyle: this.getEffectiveShotStyle(),
+      ballImpact: { ...this.ballImpact },
       ballSpeedKmh: Math.round(speedMs * 3.6),
       muted: this.sound.isMuted(),
       fps: Math.round(this.smoothedFps),

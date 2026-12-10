@@ -43,9 +43,9 @@ export interface GoalkeeperSkillProfile {
 
 export const DEFAULT_GK_SKILL: GoalkeeperSkillProfile = {
   reactionDelaySec: 0.275,
-  curveReadFactor: 0.44,
-  maxDiveSpeed: 4.02,
-  reachScale: 0.85,
+  curveReadFactor: 0.45,
+  maxDiveSpeed: 4.12,
+  reachScale: 0.86,
 };
 
 export interface GoalkeeperState {
@@ -142,16 +142,16 @@ export const GK_CONSTANTS = {
   SWEEPER_MAX_Y: 14.2,
   MOVE_SPEED: 5.4,
   SWEEPER_SPEED: 6.4,
-  DIVE_SPEED: 4.02,
-  DIVE_DURATION: 0.54,
+  DIVE_SPEED: 4.12,
+  DIVE_DURATION: 0.56,
   BASE_REACH: 0.64,
-  DIVE_REACH: 1.04,
-  DIVE_CAPSULE_HAND_EXTENT: 0.94,
+  DIVE_REACH: 1.06,
+  DIVE_CAPSULE_HAND_EXTENT: 0.98,
   DIVE_CAPSULE_FOOT_EXTENT: 0.48,
-  DIVE_CAPSULE_RADIUS: 0.34,
-  MAX_SAVE_HEIGHT: 2.28,
+  DIVE_CAPSULE_RADIUS: 0.35,
+  MAX_SAVE_HEIGHT: 2.56,
   CATCH_MAX_SPEED: 19.0,
-  CATCH_MAX_HEIGHT: 2.15,
+  CATCH_MAX_HEIGHT: 2.3,
   HOLD_BEFORE_DISTRIBUTE: 0.85,
   HOLD_EARLY_ON_REQUEST: 0.42,
   POSSESSION_BUBBLE_RADIUS: 2.4,
@@ -878,7 +878,7 @@ export function stepGoalkeeper(
     prediction !== null &&
     prediction.onTarget &&
     prediction.time > 0.03 &&
-    prediction.time < 0.92 &&
+    prediction.time < 1.35 &&
     ballHorizSpeed > 5.5;
 
   // Gerencia atraso humano de reação quando um novo chute perigoso começa!
@@ -935,15 +935,17 @@ export function stepGoalkeeper(
   } else if (
     reactedToShot &&
     prediction &&
-    (Math.abs(prediction.x - gk.x) > 1.15 ||
-      (Math.abs(prediction.x - gk.x) > 0.78 && prediction.time < 0.34) ||
-      prediction.z > 1.82) &&
-    prediction.time < 0.66
+    // Nunca mergulha pro lado quando o chute vem em cima/no meio (<= 0.85m): permanece firme no centro!
+    Math.abs(prediction.x - gk.x) > 0.85 &&
+    (Math.abs(prediction.x - gk.x) > 1.12 ||
+      prediction.time < 0.38 ||
+      prediction.z > 1.55) &&
+    prediction.time < 0.54
   ) {
     // Solver Analítico de Mergulho 2.5D: calibra impulso exato pela distância até o ponto de interceptação!
     const latDist = Math.abs(prediction.x - gk.x);
     const neededDiveSpeed = clamp(
-      Math.max(0.25, latDist - 0.52) / Math.max(0.16, prediction.time),
+      Math.max(0.25, latDist - 0.5) / Math.max(0.16, prediction.time),
       3.8,
       skill.maxDiveSpeed,
     );
@@ -955,7 +957,7 @@ export function stepGoalkeeper(
     gk.diveTimer = GK_CONSTANTS.DIVE_DURATION;
     gk.diveDirX = Math.sign(prediction.x - gk.x) || (prediction.x >= PITCH.centerX ? 1 : -1);
     gk.diveSpeed = neededDiveSpeed;
-    gk.diveHeightMode = prediction.z >= 1.25 ? 'high' : 'low';
+    gk.diveHeightMode = prediction.z >= 1.15 ? 'high' : 'low';
     gk.intentMode = gk.diveHeightMode === 'high' ? 'DIVE_HIGH' : 'DIVE_LOW';
     gk.reach = GK_CONSTANTS.DIVE_REACH * skill.reachScale;
   } else {
@@ -1004,14 +1006,25 @@ export function stepGoalkeeper(
       // Bola na direção do gol alcançável de pé: ajusta X com precisão para encaixar (`step_catch`)
       targetX = clamp(prediction.x, goal.leftX + 0.55, goal.rightX - 0.55);
       const bisector = computeBisectorPosition(ball, isTop);
-      targetY = bisector.y;
+      // Em chute alto, recua para perto da linha do gol para interceptar a bola já na descida do arco
+      targetY =
+        prediction.z >= 1.25
+          ? isTop
+            ? GK_CONSTANTS.MIN_Y + 0.35
+            : PITCH.height - (GK_CONSTANTS.MIN_Y + 0.35)
+          : bisector.y;
       gk.intentMode = 'TRACK';
       gk.setPositionReady = false;
     } else {
-      // Posicionamento no arco da bissetriz do gol
+      // Posicionamento no arco da bissetriz do gol (se há chute alto em voo, não avança deixando encobrir)
       const bisector = computeBisectorPosition(ball, isTop);
       targetX = bisector.x;
-      targetY = bisector.y;
+      targetY =
+        prediction && prediction.z >= 1.25
+          ? isTop
+            ? GK_CONSTANTS.MIN_Y + 0.35
+            : PITCH.height - (GK_CONSTANTS.MIN_Y + 0.35)
+          : bisector.y;
 
       const distToBisector = Math.hypot(targetX - gk.x, targetY - gk.y);
       gk.setPositionReady = shouldSetPosition && distToBisector < 1.15;
@@ -1081,9 +1094,9 @@ export function stepGoalkeeper(
       maxHeightNow = diveProgress > 0.78 ? 1.15 : 1.58;
     } else {
       maxHeightNow =
-        diveProgress >= 0.14 && diveProgress <= 0.74
+        diveProgress >= 0.08 && diveProgress <= 0.85
           ? GK_CONSTANTS.MAX_SAVE_HEIGHT
-          : 1.65;
+          : 1.98;
     }
   } else if (gk.claimingCross) {
     // Saída aérea com braços esticados alcança cruzamentos até 2.55m!

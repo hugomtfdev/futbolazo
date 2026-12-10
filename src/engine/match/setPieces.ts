@@ -65,7 +65,7 @@ export const SET_PIECE_CONSTANTS = {
   GOAL_KICK_DURATION: 1.3,
   FREE_KICK_AI_DURATION: 1.6,
   PENALTY_AI_DURATION: 1.45,
-  USER_SET_PIECE_TIMEOUT: 14.0,
+  USER_SET_PIECE_TIMEOUT: 18.0,
   MIN_EARLY_TRIGGER: 0.36,
   THROW_IN_MARGIN_Y: 2.2,
   CORNER_INSET: 0.52,
@@ -424,6 +424,8 @@ function snapActor(actor: MatchFieldActor, pos: Vec2, lookAt: Vec2): void {
   actor.dribbleTouchTimer = 0;
   actor.headerJumpTimer = 0;
   actor.tackleImmunityTimer = 0;
+  actor.tackleTimer = 0;
+  actor.tackleCooldown = 0;
   actor.gait = 'idle';
   actor.facing = Math.atan2(lookAt.y - pos.y, lookAt.x - pos.x);
   actor.facingDir8 = angleToDir8(actor.facing);
@@ -1693,6 +1695,7 @@ export function executeUserSetPieceKick(params: {
   chargeRatio: number;
   curveSetting: number;
   shotStyle: ShotStyle;
+  ballImpact?: import('@/engine/match/player').BallImpactPoint | null;
   isPass?: boolean;
 }): SetPieceDeliveryResult {
   const {
@@ -1703,6 +1706,7 @@ export function executeUserSetPieceKick(params: {
     chargeRatio,
     curveSetting,
     shotStyle,
+    ballImpact = null,
     isPass = false,
   } = params;
 
@@ -1742,16 +1746,17 @@ export function executeUserSetPieceKick(params: {
     };
   }
 
-  // Em pênaltis e faltas diretas, usa buildShotParams (respeitando estilo rasteiro/normal/cavadinha + curva)
+  // Em pênaltis e faltas diretas, usa buildShotParams (respeitando ponto clicado na bola + estilo/curva)
   const shotParams = buildShotParams(
     { ...player, x: ball.x, y: ball.y },
     aimWorld,
     safeCharge,
     curveSetting,
     shotStyle,
+    ballImpact,
   );
-  // Em falta direta com estilo normal, adiciona um leve topspin natural para a bola "cair" atrás da barreira
-  if (setPiece.kind === 'free_kick' && shotStyle === 'normal') {
+  // Em falta direta sem seletor manual customizado, adiciona leve topspin para cair após a barreira
+  if (setPiece.kind === 'free_kick' && !ballImpact && shotStyle === 'normal') {
     shotParams.topspin = (shotParams.topspin ?? 0) + 0.32;
   }
 

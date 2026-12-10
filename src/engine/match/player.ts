@@ -16,6 +16,16 @@ export { rotateAngleToward };
 
 export type ShotStyle = 'low' | 'normal' | 'chip';
 
+/**
+ * Ponto de impacto clicado na bola 2D (Faltas / Pênaltis):
+ * - `x`: -1 (esquerda da bola -> curva p/ direita) .. +1 (direita da bola -> curva p/ esquerda)
+ * - `y`: -1 (parte superior -> chute rasteiro/topspin) .. +1 (parte inferior -> chute alto/por cima da barreira)
+ */
+export interface BallImpactPoint {
+  x: number;
+  y: number;
+}
+
 export interface PassAssistCandidate {
   id: string;
   x: number;
@@ -55,6 +65,8 @@ export interface PlayerInput {
   curveSetting: number; // -1..1
   /** Estilo de finalização selecionado (rasteiro, normal ou cavadinha) */
   shotStyle?: ShotStyle;
+  /** Ponto de impacto clicado na bola 2D (Faltas / Pênaltis) */
+  ballImpact?: BallImpactPoint | null;
   /** Carregamento progressivo de passe (Botão Direito segurado) */
   chargingPass?: boolean;
   /** Soltura do passe carregado */
@@ -65,10 +77,6 @@ export interface PlayerInput {
   knockOn?: boolean;
   /** Finta / corte seco rápido (tecla V ou Espaço ao cortar direção em movimento) */
   skillCut?: boolean;
-  /** Proteção corporal ativa (segurar C com a bola) */
-  shield?: boolean;
-  /** Posição do marcador adversário mais próximo (orienta a proteção de costas) */
-  nearestThreatPos?: Vec2 | null;
   /** Bote defensivo com impulso físico (Botão Direito sem a bola) */
   tackleLunge?: boolean;
   /** Força carrinho deslizante (Shift + Botão Direito sem a bola) */
@@ -153,9 +161,9 @@ export const PLAYER_CONSTANTS = {
   PRE_CHARGE_BALL_RANGE: 5.0, // distância máxima da bola para já iniciar carregamento antes dela chegar
   MIN_SHOT_SPEED: 13,
   MAX_SHOT_SPEED: 34,
-  MIN_PASS_SPEED: 14.0,
-  MAX_PASS_SPEED: 33.0,
-  PASS_SPEED: 19.5,
+  MIN_PASS_SPEED: 16.5,
+  MAX_PASS_SPEED: 33.5,
+  PASS_SPEED: 22.0,
   KNOCK_ON_BALL_SPEED: 10.2,
   KNOCK_ON_STAMINA_COST: 10,
   KNOCK_ON_COOLDOWN: 0.55,
@@ -229,9 +237,9 @@ export function findAssistedPassTarget(
 
   const aimDirX = aimDx / aimLen;
   const aimDirY = aimDy / aimLen;
-  // Cone de ~28° (cos(28°) ≈ 0.883)
-  const minCos = 0.88;
-  const preferredDist = 10 + Math.max(0, Math.min(1, chargeRatio)) * 24;
+  // Cone de ~33° (cos(33°) ≈ 0.84) para assistência precisa e natural
+  const minCos = 0.84;
+  const preferredDist = 10 + Math.max(0, Math.min(1, chargeRatio)) * 28;
 
   let best: PassAssistTarget | null = null;
   let bestScore = -Infinity;
@@ -240,7 +248,7 @@ export function findAssistedPassTarget(
     const dx = c.x - origin.x;
     const dy = c.y - origin.y;
     const dist = Math.hypot(dx, dy);
-    if (dist < 3.2 || dist > 46) continue;
+    if (dist < 3.2 || dist > 52) continue;
 
     const dirX = dx / dist;
     const dirY = dy / dist;
@@ -251,14 +259,15 @@ export function findAssistedPassTarget(
     const angleScore = (cosAngle - minCos) / (1 - minCos); // 0..1
     const distMatch = 1 - Math.min(1, Math.abs(dist - preferredDist) / 28);
     const cursorProximity = 1 - Math.min(1, distance(c, aimWorld) / 24);
-    const score = angleScore * 2.4 + distMatch * 0.75 + cursorProximity * 0.65;
+    const score = angleScore * 2.5 + distMatch * 0.8 + cursorProximity * 0.7;
 
     if (score > bestScore) {
       bestScore = score;
-      const estSpeed = Math.max(13, Math.min(26, 11 + dist * 0.38));
-      const travelTime = Math.min(0.95, dist / estSpeed);
-      const leadX = Math.max(2.5, Math.min(PITCH.width - 2.5, c.x + c.vx * travelTime * 0.62));
-      const leadY = Math.max(2.5, Math.min(PITCH.height - 2.5, c.y + c.vy * travelTime * 0.62));
+      // Velocidade física real do passe (compensando arrasto da grama) para lead preciso
+      const estSpeed = Math.max(16.5, Math.min(31.5, 11.5 + dist * 0.78));
+      const travelTime = Math.min(0.88, dist / estSpeed);
+      const leadX = Math.max(2.0, Math.min(PITCH.width - 2.0, c.x + c.vx * travelTime * 0.68));
+      const leadY = Math.max(2.0, Math.min(PITCH.height - 2.0, c.y + c.vy * travelTime * 0.68));
       best = {
         id: c.id,
         x: c.x,
@@ -281,6 +290,7 @@ export function buildShotParams(
   chargeRatio: number,
   curveSetting: number,
   shotStyle: ShotStyle = 'normal',
+  ballImpact?: BallImpactPoint | null,
 ): KickParams {
   const clampedCharge = Math.max(0.08, Math.min(1, chargeRatio));
   const dir = normalize({
@@ -296,6 +306,28 @@ export function buildShotParams(
   const baseSpeed =
     PLAYER_CONSTANTS.MIN_SHOT_SPEED +
     (PLAYER_CONSTANTS.MAX_SHOT_SPEED - PLAYER_CONSTANTS.MIN_SHOT_SPEED) * clampedCharge;
+
+  // Se o usuário clicou no Seletor Interativo da Bola (Faltas/Pênaltis), o ponto (x, y) define altura, topspin e curva!
+  if (ballImpact) {
+    const ix = Math.max(-1, Math.min(1, ballImpact.x));
+    const iy = Math.max(-1, Math.min(1, ballImpact.y));
+    // iy = -1 (topo da bola) -> rasteiro/mergulho; iy = 0 -> firme meia altura; iy = +1 (base) -> alto por cima da barreira
+    const heightNorm = (iy + 1) * 0.5; // 0..1
+    const loft = 0.35 + Math.pow(heightNorm, 1.15) * (4.8 + clampedCharge * 4.8);
+    // Bater na esquerda da bola (ix < 0) gera spin positivo (curva para a direita); na direita (ix > 0) curva para a esquerda
+    const spin = -ix * (0.72 + clampedCharge * 0.52);
+    // Bater em cima gera topspin (mergulha rápido após a barreira); bem embaixo gera leve backspin
+    const topspin = -iy * 0.68;
+    // Chutes muito por baixo da bola trocam um pouco de velocidade horizontal por elevação
+    const speedFactor = 1.06 - heightNorm * 0.22;
+    return {
+      direction: safeDir,
+      speed: Math.max(13, Math.min(36, baseSpeed * speedFactor)),
+      loft,
+      spin,
+      topspin,
+    };
+  }
 
   if (shotStyle === 'low') {
     // Chute rasteiro / chapa seca: mais veloz no chão, quase sem subir, leve topspin para manter baixa
@@ -351,29 +383,36 @@ export function buildPassParams(
       ? { x: Math.cos(player.facing), y: Math.sin(player.facing) }
       : manualDir;
 
-  let speed =
+  const chargedSpeed =
     PLAYER_CONSTANTS.MIN_PASS_SPEED +
     (PLAYER_CONSTANTS.MAX_PASS_SPEED - PLAYER_CONSTANTS.MIN_PASS_SPEED) * clampedCharge;
-  let loft = clampedCharge > 0.72 ? (clampedCharge - 0.72) * 5.2 : 0.2;
+  let speed = chargedSpeed;
+  // Passe carregado acima de 58% eleva naturalmente para lançamentos/inversões pelo alto!
+  let loft = clampedCharge >= 0.58 ? 1.8 + (clampedCharge - 0.58) * 9.5 : 0.22;
 
   if (assistTarget) {
     const assistDir = normalize({
       x: assistTarget.leadX - player.x,
       y: assistTarget.leadY - player.y,
     });
-    // 80% assistência direcional ao companheiro + 20% toque manual do cursor
+    // 84% assistência direcional ao companheiro + 16% ajuste fino manual do cursor
     finalDir = normalize({
-      x: assistDir.x * 0.8 + finalDir.x * 0.2,
-      y: assistDir.y * 0.8 + finalDir.y * 0.2,
+      x: assistDir.x * 0.84 + finalDir.x * 0.16,
+      y: assistDir.y * 0.84 + finalDir.y * 0.16,
     });
-    const idealDistSpeed = Math.max(
+    // Física real de arrasto na grama (GROUND_DRAG = 1.55): garante que a bola chegue firme no alvo!
+    const desiredArrival = 6.2 + clampedCharge * 3.4;
+    const physicalIdeal = Math.max(
       PLAYER_CONSTANTS.MIN_PASS_SPEED,
-      Math.min(PLAYER_CONSTANTS.MAX_PASS_SPEED, 10.2 + assistTarget.dist * 0.42),
+      Math.min(PLAYER_CONSTANTS.MAX_PASS_SPEED, desiredArrival + assistTarget.dist * 1.28),
     );
-    // Mistura velocidade ideal da distância com a intenção de força do carregamento
-    speed = idealDistSpeed * 0.68 + speed * 0.32;
-    if (assistTarget.dist > 24 && clampedCharge > 0.55) {
-      loft = Math.min(3.6, (assistTarget.dist - 22) * 0.18);
+    // Respeita a intenção de força do usuário (65% carga + 35% físico), sem "frear" um passe forte
+    speed = Math.max(
+      Math.min(PLAYER_CONSTANTS.MAX_PASS_SPEED, physicalIdeal * 0.88),
+      chargedSpeed * 0.65 + physicalIdeal * 0.35,
+    );
+    if (assistTarget.dist >= 20 && clampedCharge >= 0.44) {
+      loft = Math.max(loft, Math.min(6.0, 2.2 + (assistTarget.dist - 18) * 0.16));
     }
   }
 
@@ -382,7 +421,7 @@ export function buildPassParams(
     speed,
     loft,
     spin: curveSetting * 0.35,
-    topspin: 0.12,
+    topspin: loft > 1.5 ? -0.18 : 0.12,
   };
 }
 
@@ -395,7 +434,7 @@ export function buildLobPassParams(
   const targetPoint = assistTarget
     ? { x: assistTarget.leadX, y: assistTarget.leadY }
     : aimWorld;
-  const dist = Math.max(8, Math.min(44, distance(player, targetPoint)));
+  const dist = Math.max(8, Math.min(48, distance(player, targetPoint)));
   const dir = normalize({
     x: targetPoint.x - player.x,
     y: targetPoint.y - player.y,
@@ -405,15 +444,16 @@ export function buildLobPassParams(
       ? { x: Math.cos(player.facing), y: Math.sin(player.facing) }
       : dir;
 
-  const speed = Math.max(13.5, Math.min(23.5, 9.8 + dist * 0.34));
-  const loft = Math.max(4.6, Math.min(8.2, 4.2 + dist * 0.11));
+  // Lançamento alto firme e preciso (cobre 15m..45m com arco limpo)
+  const speed = Math.max(17.5, Math.min(29.5, 13.5 + dist * 0.42));
+  const loft = Math.max(5.4, Math.min(8.8, 4.8 + dist * 0.11));
 
   return {
     direction: safeDir,
     speed,
     loft,
     spin: curveSetting * 0.45,
-    topspin: -0.35, // leve backspin para a bola "morrer" na corrida do companheiro
+    topspin: -0.32, // leve backspin para a bola amortecer na corrida do companheiro
   };
 }
 
@@ -573,17 +613,11 @@ export function stepPlayer(
 
   const isLunging = player.tackleTimer > 0;
   const isRecoveringSlide = !isLunging && player.tackleRecoverTimer > 0;
-  player.isShielding =
-    Boolean(input.shield) &&
-    player.hasBall &&
-    !isLunging &&
-    !player.isCharging &&
-    !player.isChargingPass;
+  player.isShielding = false;
 
   const canSprint =
     !isLunging &&
     !isRecoveringSlide &&
-    !player.isShielding &&
     input.sprint &&
     isMoving &&
     player.stamina > 2;
@@ -623,15 +657,12 @@ export function stepPlayer(
     player.vx *= drag;
     player.vy *= drag;
   } else {
-    const baseMax = player.isShielding
-      ? PLAYER_CONSTANTS.SHIELD_SPEED
-      : canSprint
-        ? PLAYER_CONSTANTS.SPRINT_SPEED
-        : PLAYER_CONSTANTS.BASE_SPEED;
-    let maxSpeed =
-      player.hasBall && !player.isShielding
-        ? baseMax * PLAYER_CONSTANTS.DRIBBLE_SPEED_FACTOR
-        : baseMax;
+    const baseMax = canSprint
+      ? PLAYER_CONSTANTS.SPRINT_SPEED
+      : PLAYER_CONSTANTS.BASE_SPEED;
+    let maxSpeed = player.hasBall
+      ? baseMax * PLAYER_CONSTANTS.DRIBBLE_SPEED_FACTOR
+      : baseMax;
 
     // Leve desaceleração natural ao cortar bruscamente de direção enquanto corre
     if (isMoving && prevSpeed > 2.2 && player.feintTimer <= 0) {
@@ -670,19 +701,11 @@ export function stepPlayer(
     player.stridePhase += currentSpeed * dt * 2.1;
   }
 
-  // Orientação com inércia angular realista + proteção de costas + histerese direcional
+  // Orientação com inércia angular realista + histerese direcional
   if (!isLunging) {
     let targetFacing = player.facing;
     let turnRate = PLAYER_CONSTANTS.TURN_RATE_FREE;
-    if (player.isShielding && input.nearestThreatPos) {
-      // Proteção corporal ativa: vira as costas para o marcador mais próximo, escondendo a bola à frente!
-      const awayX = player.x - input.nearestThreatPos.x;
-      const awayY = player.y - input.nearestThreatPos.y;
-      if (Math.hypot(awayX, awayY) > 0.15) {
-        targetFacing = Math.atan2(awayY, awayX);
-        turnRate = PLAYER_CONSTANTS.TURN_RATE_AIM;
-      }
-    } else if (input.chargingShot || input.chargingPass) {
+    if (input.chargingShot || input.chargingPass) {
       const aimDx = input.aimWorld.x - player.x;
       const aimDy = input.aimWorld.y - player.y;
       if (Math.hypot(aimDx, aimDy) > 0.2) {
@@ -1020,7 +1043,14 @@ export function stepPlayer(
     }
 
     if (kind === 'shot') {
-      const params = buildShotParams(player, aim, chargeRatio, curve, style);
+      const params = buildShotParams(
+        player,
+        aim,
+        chargeRatio,
+        curve,
+        style,
+        input.ballImpact ?? null,
+      );
       kickBall(ball, params);
       player.hasBall = false;
       player.firstTouchTimer = 0;

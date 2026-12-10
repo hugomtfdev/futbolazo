@@ -60,7 +60,8 @@ describe('8-direction character animator', () => {
       action: 'receive',
       frame: 0,
     });
-    expect(resolvePlayerAnim(3, 2, 0, { gait: 'jockey' }).action).toBe('jockey');
+    expect(resolvePlayerAnim(3, 2, 0, { gait: 'jockey' }).action).toBe('jog');
+    expect(resolvePlayerAnim(4.5, 2, 0, { gait: 'jockey' }).action).toBe('run');
     expect(resolvePlayerAnim(3.2, 2, 0, { gait: 'jog' }).action).toBe('jog');
     expect(resolvePlayerAnim(0, 0, 0, { time: 1.0 }).action).toBe('idle');
     expect(resolvePlayerAnim(0, 0, 0, { time: 1.0 }).frame).toBeGreaterThan(0);

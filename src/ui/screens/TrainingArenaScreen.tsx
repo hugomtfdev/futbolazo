@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { RotateCcw, Trophy, Volume2, VolumeX } from 'lucide-react';
+import { BallImpactPicker } from '@/ui/components/BallImpactPicker';
 import {
   TrainingArenaEngine,
   type ArenaHudSnapshot,
@@ -20,6 +21,7 @@ const INITIAL_HUD: ArenaHudSnapshot = {
   chargeRatio: 0,
   curveSetting: 0,
   shotStyle: 'normal',
+  ballImpact: { x: 0, y: 0.25 },
   ballSpeedKmh: 0,
   drill: 'freeplay',
   muted: false,
@@ -165,6 +167,18 @@ export function TrainingArenaScreen({ onExit }: TrainingArenaScreenProps) {
           </button>
         </div>
       </div>
+
+      {/* Seletor interativo de altura e curva na bola nos treinos de Falta e Pênalti */}
+      {(hud.drill === 'freekick' || hud.drill === 'penalty') && (
+        <div className="pointer-events-none absolute right-4 bottom-20 z-20">
+          <BallImpactPicker
+            impact={hud.ballImpact}
+            kind={hud.drill === 'penalty' ? 'penalty' : 'free_kick'}
+            onChange={(imp) => engineRef.current?.setBallImpact(imp)}
+            onReset={() => engineRef.current?.resetBallImpact()}
+          />
+        </div>
+      )}
 
       {/* Rodapé: Widget compacto de Efeito/Curva + Velocímetro e Guia Discreto */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-2 p-3">

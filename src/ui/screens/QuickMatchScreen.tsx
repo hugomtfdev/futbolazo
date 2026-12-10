@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Activity, Award, Play, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import { BallImpactPicker } from '@/ui/components/BallImpactPicker';
 import {
   MatchEngine,
   type MatchHudSnapshot,
@@ -36,6 +37,7 @@ const INITIAL_HUD: MatchHudSnapshot = {
   stamina: 100,
   curveSetting: 0,
   shotStyle: 'normal',
+  ballImpact: { x: 0, y: 0.25 },
   ballSpeedKmh: 0,
   muted: false,
   fps: 60,
@@ -749,13 +751,26 @@ export function QuickMatchScreen({ onExit }: QuickMatchScreenProps) {
           </div>
         </div>
 
+        {/* Seletor interativo do ponto de impacto na bola em Faltas e Pênaltis do usuário */}
+        {hud.phase === 'set_piece' &&
+          hud.setPiece?.userIsTaker &&
+          (hud.setPiece.kind === 'free_kick' || hud.setPiece.kind === 'penalty') && (
+            <div className="pointer-events-none absolute right-4 bottom-20 z-20">
+              <BallImpactPicker
+                impact={hud.ballImpact}
+                kind={hud.setPiece.kind}
+                onChange={(imp) => engineRef.current?.setBallImpact(imp)}
+                onReset={() => engineRef.current?.resetBallImpact()}
+              />
+            </div>
+          )}
+
         <div className="hidden rounded border border-black/40 bg-[#141a21]/82 px-3 py-1.5 text-xs font-semibold text-slate-200 shadow-lg md:block">
           <span className="font-extrabold text-white">WASD+Shift</span> Correr ·{' '}
           <span className="font-extrabold text-[#4ade80]">Esq.</span> Chute/Cabeceio ·{' '}
           <span className="font-extrabold text-[#38bdf8]">Dir.</span> Passe / Bote (+Shift Carrinho) ·{' '}
           <span className="font-extrabold text-white">Espaço/V</span> Corte/Adiantada/Pedir ·{' '}
-          <span className="font-extrabold text-[#facc15]">C</span> Proteger ·{' '}
-          <span className="font-extrabold text-[#c084fc]">X</span> Lob ·{' '}
+          <span className="font-extrabold text-[#c084fc]">X</span> Passe Alto ·{' '}
           <span className="font-extrabold text-[#facc15]">F</span> Chute ·{' '}
           <span className="font-extrabold text-[#facc15]">Q/E/Scroll</span> Curva
         </div>

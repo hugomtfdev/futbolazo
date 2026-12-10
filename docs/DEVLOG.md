@@ -4,6 +4,22 @@ Registro cronológico das decisões, entregas e aprendizados da nossa dupla indi
 
 ---
 
+## [2026-12-10] — Sprint 2.7 (Polimento de Gameplay): Carrinhos IA, Faltas Interativas na Bola, Goleiro Aéreo, Passes & Remoção da Tecla C
+### Entregas Realizadas
+- **Carrinhos Deslizantes & Agressividade da IA (`src/engine/ai/formations.ts`, `src/engine/ai/teamAi3.ts`, `src/engine/ai/tactics.ts`, `src/engine/ai/aiProfile.ts`, `src/engine/renderer/arenaRenderer.ts`):**
+  - `MatchFieldActor` agora possui estado físico de bote/carrinho (`tackleTimer`, `tackleKind`, `tackleCooldown`, `tackleDirX/Y`), disparando carrinhos reais (`tackle_slide` com impulso na grama, rastro visual e animação 3D→2D de 4 frames) e botes em pé (`tackle_stand`) com checagem de falta imprudente (`isRecklessTackleFoul`).
+  - Substituída a animação agachada de `jockey` por corrida (`run`) / trote (`jog`) natural em pressão defensiva (`animator.ts`, `arenaRenderer.ts`).
+- **Remoção da Habilidade da Tecla `C` (`player.ts`, `matchEngine.ts`, `trainingArenaEngine.ts`, `matchSimulation.ts`, `arenaRenderer.ts`, `QuickMatchScreen.tsx`):** Removida completamente a proteção corporal ativa na tecla `C`, simplificando os controles e limpando o HUD.
+- **Seletor Interativo de Ponto de Impacto na Bola em Faltas e Pênaltis (`src/ui/components/BallImpactPicker.tsx`, `player.ts`, `setPieces.ts`, `matchSimulation.ts`, `matchEngine.ts`, `trainingArenaEngine.ts`, `QuickMatchScreen.tsx`, `TrainingArenaScreen.tsx`):**
+  - Fluxo em 2 passos nas cobranças de falta/pênalti (Partida Rápida e Arena `[2] Falta` / `[3] Pênalti`): (1) clicar/arrastar diretamente na bola 2D ampliada escolhendo altura (`Rasteira` ↔ `Alta/Cavada`) e curva Magnus (`Esq.`/`Dir.`), sincronizando o preview em campo; (2) segurar e soltar Clique Esquerdo para bater com a física exata de `loft`, `spin` e `topspin` do ponto clicado (`USER_SET_PIECE_TIMEOUT = 18s`).
+- **Goleiro em Chutes Altos (`src/engine/ai/goalkeeper.ts`, `src/engine/renderer/arenaRenderer.ts`):**
+  - Elevado `MAX_SAVE_HEIGHT` de `2.28m` → **`2.56m`** (alcançando bolas raspando o travessão de `2.44m`), `CATCH_MAX_HEIGHT` para `2.30m`, recuo inteligente em direção à linha do gol ao ler chutes altos (`prediction.z >= 1.25`), sincronia do salto no pico (`prediction.time < 0.54`, janela de ameaça até `1.35s`) e elevação visual de ponte aérea (`diveLiftY`) em `DIVE_HIGH`.
+- **Overhaul de Passes do Usuário (`src/engine/match/player.ts`):**
+  - `buildPassParams` migrado para a física real de arrasto da grama (`GROUND_DRAG = 1.55`), respeitando a barra de carga (`16.5–33.5 m/s`) e elevando automaticamente passes longos/carregados (`> 58%`) pelo ar; `buildLobPassParams` (`X`) elevado para `17.5–29.5 m/s` com arco firme; cone e *lead* de `findAssistedPassTarget` recalibrados.
+- **Validação & Benchmark (`tests/match/gameplayPolish.test.ts`):** **23/23 suítes, 122/122 testes passando**, `tsc -b && vite build` limpo e `npm run sim:ai -- --matches=15 --seed=1000` marcando **`92.3 / 100`** (`70.5%` precisão de passe, `9.2` finalizações/jogo, `24.3` desarmes, `8.8` bolas paradas/jogo, `0.07s` travada/jogo).
+
+---
+
 ## [2026-12-09] — Sprint 2.7 (M6.2 / G5): Kickoff Autêntico, Faltas com Barreira, Pênaltis em Partida, Hitstop & Áudio por Impacto
 ### Entregas Realizadas
 - **Kickoff Autêntico (`src/engine/ai/formations.ts`, `src/engine/ai/teamAi3.ts`, `src/engine/match/matchSimulation.ts`):** Formação oficial sensível a `kickoffTeam` (2 atletas do time da saída no círculo central; todos os 10 defensores — inclusive o usuário quando o visitante dá a saída — estritamente no próprio campo e fora do raio de `9.15m`). No apito (`kickoff_start`), o usuário recebe domínio limpo imediato quando a casa sai jogando, e a IA executa o passe curto oficial de abertura ao parceiro central quando o visitante sai (ou em `ai_vs_ai`).

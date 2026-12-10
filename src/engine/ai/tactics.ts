@@ -356,10 +356,10 @@ export function computeJockeyTarget(
   // 3) Portador já entrando na zona crítica da grande área
   const distCarrierToGoal = Math.abs(carrierPos.y - defendingGoal.lineY);
   const commitTackle =
-    carrierSpeed < 3.4 ||
-    (!carrierShielding && distToBall <= 1.85) ||
-    (distToCarrier <= 2.35 && !carrierShielding) ||
-    distCarrierToGoal <= 17.5;
+    carrierSpeed < 4.2 ||
+    (!carrierShielding && distToBall <= 2.35) ||
+    (distToCarrier <= 3.05 && !carrierShielding) ||
+    distCarrierToGoal <= 20.0;
 
   if (commitTackle) {
     // Fecha diretamente na bola com leve vantagem pelo lado do gol

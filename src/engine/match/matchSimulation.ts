@@ -15,6 +15,7 @@ import {
   findAssistedPassTarget,
   PLAYER_CONSTANTS,
   stepPlayer,
+  type BallImpactPoint,
   type PassAssistTarget,
   type PlayerState,
   type ShotStyle,
@@ -105,11 +106,11 @@ export interface MatchStepInput {
   lobPass: boolean;
   knockOn: boolean;
   skillCut?: boolean;
-  shield?: boolean;
   tackleLunge: boolean;
   slideTackle?: boolean;
   shotStyle: ShotStyle;
   curveSetting: number;
+  ballImpact?: BallImpactPoint | null;
   earlySetPieceRequest?: boolean;
 }
 
@@ -653,18 +654,6 @@ export class MatchSimulation {
           this.passAssistTarget = null;
         }
 
-        // Encontra marcador adversário mais próximo para orientar proteção corporal de costas
-        let nearestThreatPos: Vec2 | null = null;
-        let nearestThreatDist = 12;
-        for (const a of this.fieldActors) {
-          if (a.team !== 'away') continue;
-          const d = Math.hypot(a.x - this.player.x, a.y - this.player.y);
-          if (d < nearestThreatDist) {
-            nearestThreatDist = d;
-            nearestThreatPos = { x: a.x, y: a.y };
-          }
-        }
-
         const playerResult = stepPlayer(
           this.player,
           this.ball,
@@ -681,8 +670,6 @@ export class MatchSimulation {
             lobPass: input.lobPass,
             knockOn: input.knockOn,
             skillCut: input.skillCut,
-            shield: input.shield,
-            nearestThreatPos,
             tackleLunge: input.tackleLunge,
             slideTackle: input.slideTackle,
             shotStyle: input.shotStyle,
@@ -1415,6 +1402,7 @@ export class MatchSimulation {
           chargeRatio,
           curveSetting: input.curveSetting,
           shotStyle: input.shotStyle,
+          ballImpact: input.ballImpact ?? null,
           isPass: passNow,
         });
 

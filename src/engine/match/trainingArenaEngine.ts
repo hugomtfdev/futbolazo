@@ -12,6 +12,7 @@ import {
   createPlayer,
   PLAYER_CONSTANTS,
   stepPlayer,
+  type BallImpactPoint,
   type PlayerState,
   type ShotStyle,
 } from '@/engine/match/player';
@@ -44,6 +45,7 @@ export interface ArenaHudSnapshot {
   chargeRatio: number;
   curveSetting: number; // -1..1
   shotStyle: ShotStyle;
+  ballImpact: BallImpactPoint;
   ballSpeedKmh: number;
   drill: TrainingDrill;
   muted: boolean;
@@ -107,6 +109,7 @@ export class TrainingArenaEngine {
   private pendingSkillCut = false;
   private curveSetting = 0;
   private shotStyle: ShotStyle = 'normal';
+  private ballImpact: BallImpactPoint = { x: 0, y: 0.25 };
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -178,6 +181,22 @@ export class TrainingArenaEngine {
   }
 
   public resetCurve(): void {
+    this.curveSetting = 0;
+    this.ballImpact = { x: 0, y: this.ballImpact.y };
+    this.emitHud();
+  }
+
+  public setBallImpact(impact: BallImpactPoint): void {
+    this.ballImpact = {
+      x: Math.max(-1, Math.min(1, impact.x)),
+      y: Math.max(-1, Math.min(1, impact.y)),
+    };
+    this.curveSetting = Number((-this.ballImpact.x).toFixed(2));
+    this.emitHud();
+  }
+
+  public resetBallImpact(): void {
+    this.ballImpact = { x: 0, y: this.drill === 'freekick' ? 0.25 : 0 };
     this.curveSetting = 0;
     this.emitHud();
   }
@@ -293,8 +312,11 @@ export class TrainingArenaEngine {
         lobPass: this.pendingLobPass,
         knockOn: this.pendingKnockOn,
         skillCut: this.pendingSkillCut,
-        shield: this.keys.has('KeyC'),
         shotStyle: this.getEffectiveShotStyle(),
+        ballImpact:
+          this.drill === 'freekick' || this.drill === 'penalty'
+            ? this.ballImpact
+            : null,
         curveSetting: this.curveSetting,
       },
       dt,
@@ -579,6 +601,7 @@ export class TrainingArenaEngine {
         : 0,
       curveSetting: this.curveSetting,
       shotStyle: this.getEffectiveShotStyle(),
+      ballImpact: { ...this.ballImpact },
       ballSpeedKmh: Math.round(speedMs * 3.6),
       drill: this.drill,
       muted: this.sound.isMuted(),
