@@ -100,6 +100,15 @@
 
 ---
 
+## Sprint 2.8 — Evolução do Treinador da IA (Otimização Eficaz & Competitiva) *(Concluída)*
+*Objetivo: tornar o treinamento evolutivo (`npm run ai:train`) competitivo (confronto direto), guiado por qualidade de decisão tática, mais rápido (multi-fidelidade + worker threads) e resistente a overfitting.*
+- [x] **T1 — Partidas Assimétricas, Calibração de xG & Métricas de Decisão:** perfis separados (`homeAiProfile` vs `awayAiProfile`), confrontos pareados ida/volta (`runHeadlessMatchup`), `estimateShotXg` calibrado (`~1.37 xG/jogo` vs `1.33 gols/jogo`), passes progressivos, entradas no último terço, *turnovers*, `p90DeadlockSeconds` e `scoreStdDev`
+- [x] **T2 — Função de Aptidão Composta (`trainerFitness.ts`):** 3 pilares sem platô plano (45% Competitivo + 35% Decisão Tática + 20% Saúde Arcade), penalidade de pior-caso (`p90DeadlockSeconds` e `scoreStdDev`), regularização L2, liga de 4 estilos (`buildLeagueOpponents`) e portão de aceitação no hold-out (`evaluateAcceptanceGate`)
+- [x] **T3 — Otimizador Evolutivo v2 (`evolution.ts`):** `passPowerScale` integrado (15 genes), subconjuntos (`--subset=all|attack|defense|passing`), `evolveProfilesAsync` com avaliação multi-fidelidade (triagem rápida → confirmação completa), CRN rotativo, adaptação de passo 1/5 de Rechenberg, `hashProfile` e checkpoint/resume
+- [x] **T4 — Paralelização (`worker_threads`), Cache, Checkpoint & Relatório (`tools/ai-trainer/`):** pool paralelo (`worker.mjs` + `workerPool.mjs`), cache de avaliação, `--resume`, modos `vs-base`/`league`/`mirror`, `--preset=<tier>:<style>` e relatório comparativo `Base vs Treinado` com diff de genes
+
+---
+
 ## Sprint 3 — Loop de Carreira & Liga Brasileira Fictícia
 *Objetivo: transformar a partida em um jogo de carreira contínuo.*
 - [ ] Tela de Criação de Atleta (nome, aparência/cor, posição, 16 anos, atributos iniciais)

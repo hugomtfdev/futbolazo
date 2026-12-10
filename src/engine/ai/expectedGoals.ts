@@ -40,8 +40,8 @@ export function estimateShotXg(input: ShotXgInput): number {
   const dist = Math.hypot(depth, lateral);
   const angle = goalMouthAngle(input.x, input.y, input.attackingNorth);
 
-  let logit = -1.6 + 2.3 * angle - 0.085 * dist;
-  if (input.isHeader) logit -= 0.9;
+  let logit = -0.65 + 2.55 * angle - 0.088 * dist;
+  if (input.isHeader) logit -= 0.65;
   if (input.nearestDefenderDist !== undefined) {
     logit += clamp((input.nearestDefenderDist - 2) * 0.12, -0.5, 0.3);
   }

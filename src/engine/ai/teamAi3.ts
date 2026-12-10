@@ -80,7 +80,8 @@ function clamp(v: number, min: number, max: number): number {
  */
 export class MatchAiCoordinator {
   public readonly spaceGrid = new SpaceControlGrid();
-  public profile: AiTuningProfile;
+  public homeProfile: AiTuningProfile;
+  public awayProfile: AiTuningProfile;
   public activePass: ActivePassFlight | null = null;
   public lastHomePlan: TeamTacticalPlan | null = null;
   public lastAwayPlan: TeamTacticalPlan | null = null;
@@ -89,8 +90,25 @@ export class MatchAiCoordinator {
   private readonly memories = new Map<string, ActorBrainMemory>();
   private gridTimer = 0;
 
-  constructor(profile: AiTuningProfile = DEFAULT_AI_PROFILE) {
-    this.profile = profile;
+  constructor(
+    homeProfile: AiTuningProfile = DEFAULT_AI_PROFILE,
+    awayProfile: AiTuningProfile = homeProfile,
+  ) {
+    this.homeProfile = homeProfile;
+    this.awayProfile = awayProfile;
+  }
+
+  public get profile(): AiTuningProfile {
+    return this.homeProfile;
+  }
+
+  public set profile(p: AiTuningProfile) {
+    this.homeProfile = p;
+    this.awayProfile = p;
+  }
+
+  public getProfileForTeam(team: TeamSide): AiTuningProfile {
+    return team === 'home' ? this.homeProfile : this.awayProfile;
   }
 
   public reset(): void {
@@ -387,7 +405,7 @@ export class MatchAiCoordinator {
       activePass: this.activePass,
       userPos: aiOnly ? null : { x: player.x, y: player.y },
       userDistToBall,
-      profile: this.profile,
+      profile: this.homeProfile,
     });
 
     const awayPlan = computeTeamTacticalPlan({
@@ -405,7 +423,7 @@ export class MatchAiCoordinator {
       activePass: this.activePass,
       userPos: null,
       userDistToBall: Infinity,
-      profile: this.profile,
+      profile: this.awayProfile,
     });
 
     this.lastHomePlan = homePlan;
@@ -470,7 +488,7 @@ export class MatchAiCoordinator {
         opponentGkPos: isHome ? awayGoalkeeperPos : homeGoalkeeperPos,
         spaceGrid: this.spaceGrid,
         userRequestActive: isHome && !aiOnly && passRequest.activeTimer > 0,
-        profile: this.profile,
+        profile: this.getProfileForTeam(aiCarrier.team),
         dt,
       });
 
@@ -844,7 +862,7 @@ export class MatchAiCoordinator {
           // Reinicia a memória do novo portador para conduzir com naturalidade
           const mem = this.getActorMemory(winner.id);
           mem.committedAction = 'CARRY';
-          mem.commitTimer = this.profile.carryCommitMinSec;
+          mem.commitTimer = this.getProfileForTeam(winner.team).carryCommitMinSec;
           mem.evalCooldown = 0.08;
 
           this.activePass = null;

@@ -4,6 +4,34 @@ Registro cronológico das decisões, entregas e aprendizados da nossa dupla indi
 
 ---
 
+## [2026-12-10] — Sprint 2.8 (T2–T4): Aptidão Composta, Otimizador Evolutivo v2 & Treinador Paralelo (`worker_threads`)
+### Entregas Realizadas
+- **Função de Aptidão Composta (`src/engine/sim/trainerFitness.ts`):**
+  - Substituído o platô largo do `arcadeQualityScore` por curvas gaussianas/sigmoides contínuas em 3 pilares: **Competitivo (45%)** (pontos/jogo, saldo de gols e saldo de `xG` em confrontos diretos), **Qualidade de Decisão (35%)** (`xG/chute`, precisão, passes progressivos, entradas no último terço, *turnovers* e duração saudável da posse) e **Saúde Arcade & Estabilidade (20%)** (com penalização para `p90DeadlockSeconds > 4s`, variância `scoreStdDev` e regularização L2 opcional).
+  - Adicionados `buildLeagueOpponents` (4 estilos preservando as habilidades de goleiro do perfil base) e `evaluateAcceptanceGate` (margem mínima de aptidão + H2H mínimo + zero regressão crítica em passe/goleiro/deadlock).
+- **Otimizador Evolutivo v2 (`src/engine/sim/evolution.ts`):**
+  - Incluído `passPowerScale` em `TUNABLE_PARAMS` (15 genes) e suporte a subconjuntos (`getTunableParams`: `all`, `attack`, `defense`, `passing`).
+  - Criado `evolveProfilesAsync` com avaliação **multi-fidelidade** (triagem rápida → promoção dos melhores para confirmação completa), **CRN rotativo** por geração, **adaptação de passo 1/5 de Rechenberg** (`sigmaScale`), `hashProfile` para cache e snapshots imutáveis de checkpoint/resume.
+- **Treinador Paralelo (`tools/ai-trainer/worker.mjs`, `workerPool.mjs`, `train.mjs`):**
+  - Implementado pool de `worker_threads` para paralelizar confrontos entre múltiplos núcleos, cache de avaliação por `(estágio, modo, evalSeed, perfil)`, checkpoint automático com `--resume`, modos `--mode=vs-base|league|mirror`, `--preset=<tier>:<style>` e relatório comparativo `Base vs Treinado` + diff percentual dos genes.
+- **Validação (`tests/match/trainerM6.test.ts`):** **23/23 suítes, 128/128 testes passando**, `tsc -b && vite build` limpo e teste de fumaça paralelo do `npm run ai:train` (`36` partidas em `6.1s` com `4` workers).
+
+---
+
+## [2026-12-10] — Sprint 2.8 (T1): Partidas Assimétricas (Home vs Away), Calibração de xG & Métricas de Decisão
+### Entregas Realizadas
+- **Perfis Separados por Time (`src/engine/ai/teamAi3.ts`, `src/engine/match/matchSimulation.ts`):**
+  - `MatchAiCoordinator` agora aceita `homeProfile` e `awayProfile` independentes (mantendo o getter/setter `profile` para retrocompatibilidade), aplicados separadamente em `computeTeamTacticalPlan`, `decideCarrierAction`, memória pós-recepção e nas habilidades dos dois goleiros (`homeGkSkill` e `awayGkSkill`).
+  - `MatchSimulationOptions` e `HeadlessMatchOptions`/`HeadlessBatchOptions` passam a suportar `homeAiProfile` e `awayAiProfile`.
+- **Calibração do `xG` (`src/engine/ai/expectedGoals.ts`):**
+  - Ajustados os coeficientes logísticos de `estimateShotXg` (`-0.65 + 2.55 * angle - 0.088 * dist`, penalidade de cabeceio `-0.65`), alinhando o volume esperado com os gols reais do simulador (`1.37 xG/jogo` vs `1.33 gols/jogo` em `seed=100`, `0.178 xG/chute`).
+- **Telemetria de Decisão & Confrontos Pareados (`src/engine/sim/matchMetrics.ts`, `src/engine/sim/headlessRunner.ts`, `tools/sim/runHeadlessSim.mjs`):**
+  - Adicionados `xgHome`/`xgAway`, `avgXgPerShotHome`/`Away`, `progressivePassesHome`/`Away` (avanço >= `8m` em direção ao gol adversário), `finalThirdEntriesHome`/`Away`, `turnoversHome`/`Away`, `p90DeadlockSeconds` e `scoreStdDev`.
+  - Criado `runHeadlessMatchup` para confrontos diretos pareados em ida e volta na mesma semente (eliminando viés de lado Norte/Sul), além de `--home-profile=<json>` e `--away-profile=<json>` no `sim:ai`.
+- **Validação (`tests/match/trainerM6.test.ts`):** **23/23 suítes, 125/125 testes passando**, `tsc -b && vite build` limpo e `npm run sim:ai -- --matches=6 --seed=100` validado (`85/100`, `1.37 xG/jogo`, `11.2` passes progressivos/jogo, `18.8` entradas no último terço/jogo).
+
+---
+
 ## [2026-12-10] — Sprint 2.7 (Polimento de Gameplay): Carrinhos IA, Faltas Interativas na Bola, Goleiro Aéreo, Passes & Remoção da Tecla C
 ### Entregas Realizadas
 - **Carrinhos Deslizantes & Agressividade da IA (`src/engine/ai/formations.ts`, `src/engine/ai/teamAi3.ts`, `src/engine/ai/tactics.ts`, `src/engine/ai/aiProfile.ts`, `src/engine/renderer/arenaRenderer.ts`):**

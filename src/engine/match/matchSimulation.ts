@@ -89,8 +89,12 @@ export interface MatchSimulationOptions {
   seed?: number;
   /** Duração real de cada tempo em segundos (padrão 90s) */
   halfDurationSeconds?: number;
-  /** Perfil de pesos da IA 3.0 (M4/M6) */
+  /** Perfil de pesos da IA 3.0 compartilhado pelos dois times (M4/M6) */
   aiProfile?: AiTuningProfile;
+  /** Perfil específico da IA do time da casa (sobrescreve `aiProfile`) */
+  homeAiProfile?: AiTuningProfile;
+  /** Perfil específico da IA do time visitante (sobrescreve `aiProfile`) */
+  awayAiProfile?: AiTuningProfile;
 }
 
 export interface MatchStepInput {
@@ -270,7 +274,9 @@ export class MatchSimulation {
     this.awayGoalkeeper = createGoalkeeper('top');
     this.homeGoalkeeper = createGoalkeeper('bottom');
     this.fieldActors = createMatchFieldActors(this.aiOnly);
-    this.ai = new MatchAiCoordinator(options.aiProfile ?? DEFAULT_AI_PROFILE);
+    const homeProfile = options.homeAiProfile ?? options.aiProfile ?? DEFAULT_AI_PROFILE;
+    const awayProfile = options.awayAiProfile ?? options.aiProfile ?? DEFAULT_AI_PROFILE;
+    this.ai = new MatchAiCoordinator(homeProfile, awayProfile);
     this.passRequest = createPassRequestState();
     this.playerStats = createPlayerMatchStats();
 
@@ -865,11 +871,17 @@ export class MatchSimulation {
       const homeSideList: Vec2[] = this.aiOnly
         ? homeActorsList
         : [this.player, ...homeActorsList];
-      const gkSkill = {
-        reactionDelaySec: this.ai.profile.gkReactionDelaySec,
-        curveReadFactor: this.ai.profile.gkCurveReadFactor,
-        maxDiveSpeed: this.ai.profile.gkMaxDiveSpeed,
-        reachScale: this.ai.profile.gkReachScale,
+      const awayGkSkill = {
+        reactionDelaySec: this.ai.awayProfile.gkReactionDelaySec,
+        curveReadFactor: this.ai.awayProfile.gkCurveReadFactor,
+        maxDiveSpeed: this.ai.awayProfile.gkMaxDiveSpeed,
+        reachScale: this.ai.awayProfile.gkReachScale,
+      };
+      const homeGkSkill = {
+        reactionDelaySec: this.ai.homeProfile.gkReactionDelaySec,
+        curveReadFactor: this.ai.homeProfile.gkCurveReadFactor,
+        maxDiveSpeed: this.ai.homeProfile.gkMaxDiveSpeed,
+        reachScale: this.ai.homeProfile.gkReachScale,
       };
       const homeShooterCharging =
         (!this.aiOnly && this.player.isCharging) ||
@@ -889,7 +901,7 @@ export class MatchSimulation {
         opponentCarrierPos: homeCarrierPos,
         allowCatchAndDistribute: allowCatch,
         shooterCharging: homeShooterCharging,
-        skill: gkSkill,
+        skill: awayGkSkill,
       });
       const homeSave = stepGoalkeeper(this.homeGoalkeeper, this.ball, dt, {
         allies: homeSideList,
@@ -899,7 +911,7 @@ export class MatchSimulation {
         userRequestedPass: !this.aiOnly && this.passRequest.activeTimer > 0,
         allowCatchAndDistribute: allowCatch,
         shooterCharging: awayShooterCharging,
-        skill: gkSkill,
+        skill: homeGkSkill,
       });
 
       if (awaySave.saved) {

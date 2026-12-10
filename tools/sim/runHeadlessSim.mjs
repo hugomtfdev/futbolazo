@@ -54,12 +54,18 @@ function parseArgs(argv) {
     halfSeconds: 90,
     json: false,
     profile: null,
+    homeProfile: null,
+    awayProfile: null,
   };
   for (const arg of argv) {
     if (arg === '--json') {
       opts.json = true;
     } else if (arg.startsWith('--profile=')) {
       opts.profile = arg.slice('--profile='.length);
+    } else if (arg.startsWith('--home-profile=')) {
+      opts.homeProfile = arg.slice('--home-profile='.length);
+    } else if (arg.startsWith('--away-profile=')) {
+      opts.awayProfile = arg.slice('--away-profile='.length);
     } else if (arg.startsWith('--matches=')) {
       opts.matches = Math.max(1, Number.parseInt(arg.slice('--matches='.length), 10) || 10);
     } else if (arg.startsWith('--seed=')) {
@@ -74,12 +80,26 @@ function parseArgs(argv) {
 const args = parseArgs(process.argv.slice(2));
 const { runHeadlessBatch } = await import('@/engine/sim/headlessRunner');
 
-let aiProfile;
-if (args.profile) {
+async function loadProfile(filePath) {
   const { readFileSync } = await import('node:fs');
-  const raw = JSON.parse(readFileSync(path.resolve(projectRoot, args.profile), 'utf8'));
-  aiProfile = raw.profile ?? raw;
+  const raw = JSON.parse(readFileSync(path.resolve(projectRoot, filePath), 'utf8'));
+  return raw.profile ?? raw;
+}
+
+let aiProfile;
+let homeAiProfile;
+let awayAiProfile;
+if (args.profile) {
+  aiProfile = await loadProfile(args.profile);
   console.log(`Perfil de IA carregado: ${aiProfile.name}`);
+}
+if (args.homeProfile) {
+  homeAiProfile = await loadProfile(args.homeProfile);
+  console.log(`Perfil Casa carregado: ${homeAiProfile.name}`);
+}
+if (args.awayProfile) {
+  awayAiProfile = await loadProfile(args.awayProfile);
+  console.log(`Perfil Visitante carregado: ${awayAiProfile.name}`);
 }
 
 const summary = runHeadlessBatch({
@@ -87,6 +107,8 @@ const summary = runHeadlessBatch({
   baseSeed: args.seed,
   halfDurationSeconds: args.halfSeconds,
   aiProfile,
+  homeAiProfile,
+  awayAiProfile,
 });
 
 if (args.json) {
@@ -106,8 +128,14 @@ console.log(
 );
 console.log('-------------------------------------------------------------------');
 console.log(`  Gols / jogo:            ${summary.avgGoalsPerMatch}  (Casa ${summary.avgHomeGoals} x ${summary.avgAwayGoals} Vis.)`);
+console.log(
+  `  xG / jogo:              ${summary.avgXgPerMatch}  (Casa ${summary.avgXgHome} x ${summary.avgXgAway} Vis. | ${summary.avgXgPerShot} xG/chute)`,
+);
 console.log(`  Finalizações / jogo:    ${summary.avgShotsPerMatch}`);
-console.log(`  Passes / jogo:          ${summary.avgPassesPerMatch}  (Precisão: ${summary.avgPassAccuracyPct}%)`);
+console.log(
+  `  Passes / jogo:          ${summary.avgPassesPerMatch}  (Precisão: ${summary.avgPassAccuracyPct}% | Prog.: ${summary.avgProgressivePassesPerMatch}/jogo)`,
+);
+console.log(`  Entradas últ. terço:    ${summary.avgFinalThirdEntriesPerMatch}/jogo`);
 console.log(
   `  Goleiros / jogo:        ${summary.avgGkSavesPerMatch} defesas (Save Rate: ${summary.avgGkSaveRatePct}% | Encaixe: ${summary.avgGkCatchRatioPct}%)`,
 );

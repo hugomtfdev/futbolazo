@@ -18,10 +18,16 @@ export interface MatchMetrics {
   postHits: number;
   /** M6: soma de xG das finalizações da partida */
   xgTotal: number;
+  xgHome: number;
+  xgAway: number;
+  avgXgPerShotHome: number;
+  avgXgPerShotAway: number;
   passesHome: number;
   passesAway: number;
   passesCompletedHome: number;
   passesCompletedAway: number;
+  progressivePassesHome: number;
+  progressivePassesAway: number;
   passAccuracyPct: number;
   gkSavesHome: number;
   gkSavesAway: number;
@@ -32,6 +38,10 @@ export interface MatchMetrics {
   tacklesAway: number;
   interceptionsHome: number;
   interceptionsAway: number;
+  turnoversHome: number;
+  turnoversAway: number;
+  finalThirdEntriesHome: number;
+  finalThirdEntriesAway: number;
   deflections: number;
   throwIns: number;
   corners: number;
@@ -66,13 +76,18 @@ export interface BatchMetricsSummary {
   avgAwayGoals: number;
   avgShotsPerMatch: number;
   avgXgPerMatch: number;
+  avgXgHome: number;
+  avgXgAway: number;
+  avgXgPerShot: number;
   avgPassesPerMatch: number;
+  avgProgressivePassesPerMatch: number;
   avgPassAccuracyPct: number;
   avgGkSavesPerMatch: number;
   avgGkSaveRatePct: number;
   avgGkCatchRatioPct: number;
   avgTacklesPerMatch: number;
   avgInterceptionsPerMatch: number;
+  avgFinalThirdEntriesPerMatch: number;
   avgSetPiecesPerMatch: number;
   avgHomePossessionPct: number;
   avgAwayPossessionPct: number;
@@ -82,10 +97,12 @@ export interface BatchMetricsSummary {
   avgOutfieldSpeedMs: number;
   avgAerialBallPct: number;
   avgDeadlockSeconds: number;
+  p90DeadlockSeconds: number;
   zoneDefHomePct: number;
   zoneMidfieldPct: number;
   zoneAttHomePct: number;
   arcadeQualityScore: number;
+  scoreStdDev: number;
   diagnostics: string[];
   results: MatchMetrics[];
 }
@@ -96,6 +113,10 @@ function round1(v: number): number {
 
 function round2(v: number): number {
   return Math.round(v * 100) / 100;
+}
+
+function round3(v: number): number {
+  return Math.round(v * 1000) / 1000;
 }
 
 /**
@@ -160,10 +181,14 @@ export class MatchTelemetryTracker {
   private shotsAway = 0;
   private postHits = 0;
   private xgTotal = 0;
+  private xgHome = 0;
+  private xgAway = 0;
   private passesHome = 0;
   private passesAway = 0;
   private passesCompletedHome = 0;
   private passesCompletedAway = 0;
+  private progressivePassesHome = 0;
+  private progressivePassesAway = 0;
   private gkSavesHome = 0;
   private gkSavesAway = 0;
   private gkCatches = 0;
@@ -172,6 +197,12 @@ export class MatchTelemetryTracker {
   private tacklesAway = 0;
   private interceptionsHome = 0;
   private interceptionsAway = 0;
+  private turnoversHome = 0;
+  private turnoversAway = 0;
+  private finalThirdEntriesHome = 0;
+  private finalThirdEntriesAway = 0;
+  private inHomeFinalThird = false;
+  private inAwayFinalThird = false;
   private deflections = 0;
   private throwIns = 0;
   private corners = 0;
@@ -187,7 +218,12 @@ export class MatchTelemetryTracker {
   private currentSpellSeconds = 0;
   private possessionSpellDurations: number[] = [];
 
-  private pendingPass: { team: TeamSide; passerId: string | null; age: number } | null = null;
+  private pendingPass: {
+    team: TeamSide;
+    passerId: string | null;
+    originY: number;
+    age: number;
+  } | null = null;
 
   private zoneDefHomeTicks = 0;
   private zoneMidfieldTicks = 0;
@@ -219,12 +255,15 @@ export class MatchTelemetryTracker {
           if (evt.kind === 'shot' || evt.kind === 'header') {
             if (evt.team === 'home') this.shotsHome++;
             else this.shotsAway++;
-            this.xgTotal += estimateShotXg({
+            const shotXg = estimateShotXg({
               x: evt.x,
               y: evt.y,
               attackingNorth: evt.team === 'home',
               isHeader: evt.kind === 'header',
             });
+            this.xgTotal += shotXg;
+            if (evt.team === 'home') this.xgHome += shotXg;
+            else this.xgAway += shotXg;
             this.pendingPass = null;
           } else {
             if (evt.team === 'home') this.passesHome++;
@@ -233,6 +272,7 @@ export class MatchTelemetryTracker {
             this.pendingPass = {
               team: evt.team,
               passerId: passer?.id ?? null,
+              originY: evt.y,
               age: 0,
             };
           }
@@ -249,13 +289,23 @@ export class MatchTelemetryTracker {
           this.pendingPass = null;
           break;
         case 'tackle_won':
-          if (evt.by === 'away') this.tacklesAway++;
-          else this.tacklesHome++;
+          if (evt.by === 'away') {
+            this.tacklesAway++;
+            this.turnoversHome++;
+          } else {
+            this.tacklesHome++;
+            this.turnoversAway++;
+          }
           this.pendingPass = null;
           break;
         case 'interception':
-          if (evt.team === 'home') this.interceptionsHome++;
-          else this.interceptionsAway++;
+          if (evt.team === 'home') {
+            this.interceptionsHome++;
+            this.turnoversAway++;
+          } else {
+            this.interceptionsAway++;
+            this.turnoversHome++;
+          }
           this.pendingPass = null;
           break;
         case 'deflection':
@@ -283,6 +333,8 @@ export class MatchTelemetryTracker {
       }
       this.currentOwnerTeam = null;
       this.currentSpellSeconds = 0;
+      this.inHomeFinalThird = false;
+      this.inAwayFinalThird = false;
       return;
     }
 
@@ -306,8 +358,18 @@ export class MatchTelemetryTracker {
       if (ownerTeam === this.pendingPass.team) {
         const receiverId = activeCarrier?.id ?? (sim.player.hasBall ? 'user' : null);
         if (receiverId !== this.pendingPass.passerId) {
-          if (this.pendingPass.team === 'home') this.passesCompletedHome++;
-          else this.passesCompletedAway++;
+          const receiverY = activeCarrier ? activeCarrier.y : sim.player.y;
+          const progressY =
+            this.pendingPass.team === 'home'
+              ? this.pendingPass.originY - receiverY
+              : receiverY - this.pendingPass.originY;
+          if (this.pendingPass.team === 'home') {
+            this.passesCompletedHome++;
+            if (progressY >= 8.0) this.progressivePassesHome++;
+          } else {
+            this.passesCompletedAway++;
+            if (progressY >= 8.0) this.progressivePassesAway++;
+          }
           this.pendingPass = null;
         }
       } else if (ownerTeam !== null || this.pendingPass.age > 3.2) {
@@ -322,6 +384,18 @@ export class MatchTelemetryTracker {
     } else {
       this.looseBallTicks++;
     }
+
+    const inHomeAttThirdNow = ownerTeam === 'home' && sim.ball.y <= PITCH.height / 3;
+    if (inHomeAttThirdNow && !this.inHomeFinalThird) {
+      this.finalThirdEntriesHome++;
+    }
+    this.inHomeFinalThird = inHomeAttThirdNow;
+
+    const inAwayAttThirdNow = ownerTeam === 'away' && sim.ball.y >= (PITCH.height * 2) / 3;
+    if (inAwayAttThirdNow && !this.inAwayFinalThird) {
+      this.finalThirdEntriesAway++;
+    }
+    this.inAwayFinalThird = inAwayAttThirdNow;
 
     if (ownerTeam !== this.currentOwnerTeam) {
       if (this.currentOwnerTeam !== null && this.currentSpellSeconds > 0.05) {
@@ -434,10 +508,16 @@ export class MatchTelemetryTracker {
       shotsAway: this.shotsAway,
       postHits: this.postHits,
       xgTotal: round2(this.xgTotal),
+      xgHome: round2(this.xgHome),
+      xgAway: round2(this.xgAway),
+      avgXgPerShotHome: this.shotsHome > 0 ? round3(this.xgHome / this.shotsHome) : 0,
+      avgXgPerShotAway: this.shotsAway > 0 ? round3(this.xgAway / this.shotsAway) : 0,
       passesHome: this.passesHome,
       passesAway: this.passesAway,
       passesCompletedHome: this.passesCompletedHome,
       passesCompletedAway: this.passesCompletedAway,
+      progressivePassesHome: this.progressivePassesHome,
+      progressivePassesAway: this.progressivePassesAway,
       passAccuracyPct: round1(passAccuracyPct),
       gkSavesHome: this.gkSavesHome,
       gkSavesAway: this.gkSavesAway,
@@ -448,6 +528,10 @@ export class MatchTelemetryTracker {
       tacklesAway: this.tacklesAway,
       interceptionsHome: this.interceptionsHome,
       interceptionsAway: this.interceptionsAway,
+      turnoversHome: this.turnoversHome,
+      turnoversAway: this.turnoversAway,
+      finalThirdEntriesHome: this.finalThirdEntriesHome,
+      finalThirdEntriesAway: this.finalThirdEntriesAway,
       deflections: this.deflections,
       throwIns: this.throwIns,
       corners: this.corners,
@@ -545,8 +629,16 @@ export function aggregateBatchMetrics(
   const avgHomeGoals = round2(mean((m) => m.homeGoals));
   const avgAwayGoals = round2(mean((m) => m.awayGoals));
   const avgShotsPerMatch = round1(mean((m) => m.shotsHome + m.shotsAway));
+  const totalShots = results.reduce((acc, m) => acc + m.shotsHome + m.shotsAway, 0);
+  const totalXg = results.reduce((acc, m) => acc + m.xgTotal, 0);
   const avgXgPerMatch = round2(mean((m) => m.xgTotal));
+  const avgXgHome = round2(mean((m) => m.xgHome));
+  const avgXgAway = round2(mean((m) => m.xgAway));
+  const avgXgPerShot = totalShots > 0 ? round3(totalXg / totalShots) : 0;
   const avgPassesPerMatch = round1(mean((m) => m.passesHome + m.passesAway));
+  const avgProgressivePassesPerMatch = round1(
+    mean((m) => m.progressivePassesHome + m.progressivePassesAway),
+  );
   const avgPassAccuracyPct = round1(mean((m) => m.passAccuracyPct));
   const avgGkSavesPerMatch = round1(mean((m) => m.gkSavesHome + m.gkSavesAway));
   const avgGkSaveRatePct = round1(mean((m) => m.gkSaveRatePct));
@@ -555,6 +647,9 @@ export function aggregateBatchMetrics(
   const avgTacklesPerMatch = round1(mean((m) => m.tacklesHome + m.tacklesAway));
   const avgInterceptionsPerMatch = round1(
     mean((m) => m.interceptionsHome + m.interceptionsAway),
+  );
+  const avgFinalThirdEntriesPerMatch = round1(
+    mean((m) => m.finalThirdEntriesHome + m.finalThirdEntriesAway),
   );
   const avgSetPiecesPerMatch = round1(
     mean((m) => m.throwIns + m.corners + m.goalKicks + m.freeKicks + m.penalties),
@@ -569,10 +664,19 @@ export function aggregateBatchMetrics(
   const avgOutfieldSpeedMs = round2(mean((m) => m.avgOutfieldSpeedMs));
   const avgAerialBallPct = round1(mean((m) => m.aerialBallPct));
   const avgDeadlockSeconds = round2(mean((m) => m.deadlockSeconds));
+  const sortedDeadlocks = results.map((r) => r.deadlockSeconds).sort((a, b) => a - b);
+  const p90Index = Math.min(
+    sortedDeadlocks.length - 1,
+    Math.max(0, Math.ceil(0.9 * sortedDeadlocks.length) - 1),
+  );
+  const p90DeadlockSeconds = round2(sortedDeadlocks[p90Index] ?? 0);
   const zoneDefHomePct = round1(mean((m) => m.ballZoneDefHomePct));
   const zoneMidfieldPct = round1(mean((m) => m.ballZoneMidfieldPct));
   const zoneAttHomePct = round1(mean((m) => m.ballZoneAttHomePct));
-  const arcadeQualityScore = round1(mean((m) => m.arcadeQualityScore));
+  const scoreMean = mean((m) => m.arcadeQualityScore);
+  const arcadeQualityScore = round1(scoreMean);
+  const scoreVariance = mean((m) => (m.arcadeQualityScore - scoreMean) ** 2);
+  const scoreStdDev = round2(Math.sqrt(scoreVariance));
   const speedupFactor =
     wallTimeMs > 0 ? Math.round((simulatedSecondsTotal * 1000) / wallTimeMs) : 0;
 
@@ -589,13 +693,18 @@ export function aggregateBatchMetrics(
     avgAwayGoals,
     avgShotsPerMatch,
     avgXgPerMatch,
+    avgXgHome,
+    avgXgAway,
+    avgXgPerShot,
     avgPassesPerMatch,
+    avgProgressivePassesPerMatch,
     avgPassAccuracyPct,
     avgGkSavesPerMatch,
     avgGkSaveRatePct,
     avgGkCatchRatioPct,
     avgTacklesPerMatch,
     avgInterceptionsPerMatch,
+    avgFinalThirdEntriesPerMatch,
     avgSetPiecesPerMatch,
     avgHomePossessionPct,
     avgAwayPossessionPct,
@@ -605,10 +714,12 @@ export function aggregateBatchMetrics(
     avgOutfieldSpeedMs,
     avgAerialBallPct,
     avgDeadlockSeconds,
+    p90DeadlockSeconds,
     zoneDefHomePct,
     zoneMidfieldPct,
     zoneAttHomePct,
     arcadeQualityScore,
+    scoreStdDev,
     results,
   };
 
