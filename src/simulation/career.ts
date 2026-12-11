@@ -11,6 +11,18 @@ import {
   type LeagueSeasonState,
   type MatchGoalRecord,
 } from '@/simulation/leagueEngine';
+import {
+  computeSponsorMatchBonus,
+  createInitialRelationships,
+  getStoreItemById,
+  RELATIONSHIP_META,
+  type CareerRelationships,
+  type RelationshipKey,
+} from '@/simulation/careerLife';
+import {
+  getDilemmaById,
+  pickWeeklyDilemma,
+} from '@/simulation/dilemmas';
 
 /**
  * Sprint 3.2/3.3 — Modelo puro de Carreira (zero DOM, zero Canvas).
@@ -61,6 +73,10 @@ export interface CareerPlayer {
   weeklyWage: number;
   fame: number;
   happiness: number;
+  lifestylePct: number;
+  relationships: CareerRelationships;
+  inventory: string[];
+  equippedBootsId: string | null;
   seasonStats: CareerSeasonStats;
 }
 
@@ -75,6 +91,7 @@ export interface CareerMatchPostSummary {
   userRating: number;
   wageEarned: number;
   bonusEarned: number;
+  sponsorBonus: number;
   outcome: 'V' | 'E' | 'D';
 }
 
@@ -83,6 +100,10 @@ export interface CareerState {
   season: LeagueSeasonState;
   week: number;
   trainedThisWeek: number;
+  socialActionsThisWeek: number;
+  activeDilemmaId: string | null;
+  lastDilemmaId: string | null;
+  lastDilemmaOutcome: string | null;
   lastMatchSummary: CareerMatchPostSummary | null;
 }
 
@@ -237,6 +258,10 @@ export function createCareer(input: {
       weeklyWage: 450,
       fame: 12,
       happiness: 84,
+      lifestylePct: 20,
+      relationships: createInitialRelationships(),
+      inventory: [],
+      equippedBootsId: null,
       seasonStats: {
         matchesPlayed: 0,
         goals: 0,
@@ -251,8 +276,52 @@ export function createCareer(input: {
     season: createLeagueSeason(clubs, 2026, input.seed ?? 2026),
     week: 1,
     trainedThisWeek: 0,
+    socialActionsThisWeek: 0,
+    activeDilemmaId: pickWeeklyDilemma(1, input.seed ?? 2026, null).id,
+    lastDilemmaId: null,
+    lastDilemmaOutcome: null,
     lastMatchSummary: null,
   };
+}
+
+/** Migra saves antigos da Sprint 3 garantindo todos os campos da Sprint 4. */
+export function normalizeCareerState(raw: CareerState): CareerState {
+  return {
+    ...raw,
+    socialActionsThisWeek: raw.socialActionsThisWeek ?? 0,
+    activeDilemmaId:
+      raw.activeDilemmaId === undefined ? null : raw.activeDilemmaId,
+    lastDilemmaId: raw.lastDilemmaId ?? null,
+    lastDilemmaOutcome: raw.lastDilemmaOutcome ?? null,
+    player: {
+      ...raw.player,
+      lifestylePct: raw.player.lifestylePct ?? 20,
+      relationships: raw.player.relationships ?? createInitialRelationships(),
+      inventory: Array.isArray(raw.player.inventory) ? raw.player.inventory : [],
+      equippedBootsId: raw.player.equippedBootsId ?? null,
+    },
+    lastMatchSummary: raw.lastMatchSummary
+      ? {
+          ...raw.lastMatchSummary,
+          sponsorBonus: raw.lastMatchSummary.sponsorBonus ?? 0,
+        }
+      : null,
+  };
+}
+
+/** Retorna os atributos efetivos em campo somando bônus das chuteiras equipadas. */
+export function getEffectiveMatchSkills(player: CareerPlayer): PlayerSkills {
+  const out: PlayerSkills = { ...player.skills };
+  if (!player.equippedBootsId) return out;
+  const item = getStoreItemById(player.equippedBootsId);
+  if (!item?.skillBonuses) return out;
+  for (const key of SKILL_ORDER) {
+    const bonus = item.skillBonuses[key] ?? 0;
+    if (bonus !== 0) {
+      out[key] = Math.max(1, Math.min(99, out[key] + bonus));
+    }
+  }
+  return out;
 }
 
 /**
@@ -435,6 +504,7 @@ export function completeCareerMatch(
     Math.max(0, input.userAssists) * 120 +
     (outcome === 'V' ? 250 : outcome === 'E' ? 80 : 0) +
     (input.userRating >= 7.5 ? 150 : 0);
+  const sponsorBonus = computeSponsorMatchBonus(player.relationships?.sponsor ?? 35);
   const wageEarned = player.weeklyWage;
 
   const fameDelta =
@@ -443,6 +513,32 @@ export function completeCareerMatch(
   const happinessDelta =
     (outcome === 'V' ? 4 : outcome === 'D' ? -3 : 1) +
     (input.userRating >= 7.0 ? 2 : -1);
+
+  const rel = player.relationships ?? createInitialRelationships();
+  const clampRel = (v: number) => Math.max(0, Math.min(100, Math.round(v)));
+  const ratingDelta = input.userRating >= 7.5 ? 4 : input.userRating >= 6.4 ? 1 : -3;
+  const nextRelationships: CareerRelationships = {
+    coach: clampRel(
+      rel.coach + ratingDelta + (outcome === 'V' ? 2 : outcome === 'D' ? -1 : 0),
+    ),
+    teammates: clampRel(
+      rel.teammates +
+        (input.userAssists > 0 ? 3 : 0) +
+        (input.userRating >= 6.5 ? 1 : -2) +
+        (outcome === 'V' ? 2 : 0),
+    ),
+    fans: clampRel(
+      rel.fans +
+        clampedUserGoals * 3 +
+        (outcome === 'V' ? 2 : outcome === 'D' ? -2 : 0),
+    ),
+    partner: clampRel(rel.partner + (outcome === 'V' ? 1 : -1)),
+    sponsor: clampRel(
+      rel.sponsor +
+        (input.userRating >= 7.2 ? 3 : input.userRating >= 6.0 ? 1 : -2) +
+        clampedUserGoals,
+    ),
+  };
 
   const nextStats: CareerSeasonStats = {
     matchesPlayed: player.seasonStats.matchesPlayed + 1,
@@ -462,14 +558,25 @@ export function completeCareerMatch(
     player: {
       ...player,
       energy: nextEnergy,
-      money: player.money + wageEarned + bonusEarned,
+      money: player.money + wageEarned + bonusEarned + sponsorBonus,
       fame: Math.max(1, Math.min(100, player.fame + fameDelta)),
       happiness: Math.max(10, Math.min(100, player.happiness + happinessDelta)),
+      relationships: nextRelationships,
       seasonStats: nextStats,
     },
     season: nextSeason,
     week: career.week + 1,
     trainedThisWeek: 0,
+    socialActionsThisWeek: 0,
+    activeDilemmaId: nextSeason.finished
+      ? null
+      : pickWeeklyDilemma(
+          career.week + 1,
+          fixture.round * 31 + player.age,
+          career.lastDilemmaId ?? career.activeDilemmaId,
+        ).id,
+    lastDilemmaId: career.lastDilemmaId ?? career.activeDilemmaId,
+    lastDilemmaOutcome: null,
     lastMatchSummary: {
       round: fixture.round,
       homeClubId: fixture.homeClubId,
@@ -481,7 +588,205 @@ export function completeCareerMatch(
       userRating: Math.round(input.userRating * 10) / 10,
       wageEarned,
       bonusEarned,
+      sponsorBonus,
       outcome,
+    },
+  };
+}
+
+export const MAX_SOCIAL_ACTIONS_PER_WEEK = 2;
+
+export function interactWithRelationship(
+  career: CareerState,
+  key: RelationshipKey,
+): { career: CareerState; ok: boolean; delta: number; reason?: string } {
+  if ((career.socialActionsThisWeek ?? 0) >= MAX_SOCIAL_ACTIONS_PER_WEEK) {
+    return {
+      career,
+      ok: false,
+      delta: 0,
+      reason: `Limite de ${MAX_SOCIAL_ACTIONS_PER_WEEK} ações sociais por semana atingido.`,
+    };
+  }
+  const meta = RELATIONSHIP_META[key];
+  if (career.player.money < meta.actionCost) {
+    return {
+      career,
+      ok: false,
+      delta: 0,
+      reason: `Saldo insuficiente (precisa de ${formatBrl(meta.actionCost)}).`,
+    };
+  }
+  if (career.player.energy < meta.actionEnergy) {
+    return {
+      career,
+      ok: false,
+      delta: 0,
+      reason: `Energia insuficiente (precisa de ${meta.actionEnergy}%).`,
+    };
+  }
+
+  const rel = career.player.relationships ?? createInitialRelationships();
+  const prev = rel[key];
+  if (prev >= 100) {
+    return {
+      career,
+      ok: false,
+      delta: 0,
+      reason: `Relacionamento com ${meta.label} já está no máximo (100%).`,
+    };
+  }
+
+  const nextVal = Math.min(100, prev + meta.actionGain);
+  return {
+    ok: true,
+    delta: nextVal - prev,
+    career: {
+      ...career,
+      socialActionsThisWeek: (career.socialActionsThisWeek ?? 0) + 1,
+      player: {
+        ...career.player,
+        money: career.player.money - meta.actionCost,
+        energy: Math.max(0, career.player.energy - meta.actionEnergy),
+        happiness:
+          key === 'partner'
+            ? Math.min(100, career.player.happiness + 4)
+            : career.player.happiness,
+        relationships: {
+          ...rel,
+          [key]: nextVal,
+        },
+      },
+    },
+  };
+}
+
+export function purchaseStoreItem(
+  career: CareerState,
+  itemId: string,
+): { career: CareerState; ok: boolean; reason?: string } {
+  const item = getStoreItemById(itemId);
+  if (!item) {
+    return { career, ok: false, reason: 'Item não encontrado.' };
+  }
+  const owned = career.player.inventory ?? [];
+  if (!item.consumable && owned.includes(item.id)) {
+    return { career, ok: false, reason: 'Você já possui este item.' };
+  }
+  if (career.player.money < item.price) {
+    return {
+      career,
+      ok: false,
+      reason: `Saldo insuficiente (precisa de ${formatBrl(item.price)}).`,
+    };
+  }
+
+  const rel = career.player.relationships ?? createInitialRelationships();
+  const nextInventory = item.consumable ? owned : [...owned, item.id];
+  const nextEquipped =
+    item.category === 'boots' ? item.id : career.player.equippedBootsId;
+
+  return {
+    ok: true,
+    career: {
+      ...career,
+      player: {
+        ...career.player,
+        money: career.player.money - item.price,
+        energy: Math.min(100, career.player.energy + (item.energyGain ?? 0)),
+        happiness: Math.min(
+          100,
+          career.player.happiness + (item.happinessGain ?? 0),
+        ),
+        lifestylePct: Math.min(
+          100,
+          (career.player.lifestylePct ?? 20) + (item.lifestyleGain ?? 0),
+        ),
+        relationships: {
+          ...rel,
+          partner: Math.min(100, rel.partner + (item.partnerGain ?? 0)),
+          fans: Math.min(100, rel.fans + (item.fansGain ?? 0)),
+        },
+        inventory: nextInventory,
+        equippedBootsId: nextEquipped,
+      },
+    },
+  };
+}
+
+export function equipBootsItem(
+  career: CareerState,
+  bootsId: string,
+): { career: CareerState; ok: boolean; reason?: string } {
+  const item = getStoreItemById(bootsId);
+  if (!item || item.category !== 'boots') {
+    return { career, ok: false, reason: 'Chuteira inválida.' };
+  }
+  if (!(career.player.inventory ?? []).includes(bootsId)) {
+    return { career, ok: false, reason: 'Você ainda não comprou esta chuteira.' };
+  }
+  return {
+    ok: true,
+    career: {
+      ...career,
+      player: {
+        ...career.player,
+        equippedBootsId: bootsId,
+      },
+    },
+  };
+}
+
+export function resolveWeeklyDilemma(
+  career: CareerState,
+  choiceId: string,
+): { career: CareerState; ok: boolean; outcomeText?: string; reason?: string } {
+  if (!career.activeDilemmaId) {
+    return { career, ok: false, reason: 'Nenhum dilema pendente nesta semana.' };
+  }
+  const dilemma = getDilemmaById(career.activeDilemmaId);
+  if (!dilemma) {
+    return {
+      ok: false,
+      reason: 'Dilema inválido.',
+      career: { ...career, activeDilemmaId: null },
+    };
+  }
+  const choice = dilemma.choices.find((c) => c.id === choiceId);
+  if (!choice) {
+    return { career, ok: false, reason: 'Opção não encontrada.' };
+  }
+
+  const eff = choice.effects;
+  const rel = career.player.relationships ?? createInitialRelationships();
+  const clamp100 = (v: number) => Math.max(0, Math.min(100, Math.round(v)));
+  const nextRel: CareerRelationships = {
+    coach: clamp100(rel.coach + (eff.relationships?.coach ?? 0)),
+    teammates: clamp100(rel.teammates + (eff.relationships?.teammates ?? 0)),
+    fans: clamp100(rel.fans + (eff.relationships?.fans ?? 0)),
+    partner: clamp100(rel.partner + (eff.relationships?.partner ?? 0)),
+    sponsor: clamp100(rel.sponsor + (eff.relationships?.sponsor ?? 0)),
+  };
+
+  return {
+    ok: true,
+    outcomeText: choice.outcomeText,
+    career: {
+      ...career,
+      activeDilemmaId: null,
+      lastDilemmaId: dilemma.id,
+      lastDilemmaOutcome: choice.outcomeText,
+      player: {
+        ...career.player,
+        money: Math.max(0, career.player.money + (eff.money ?? 0)),
+        energy: clamp100(career.player.energy + (eff.energy ?? 0)),
+        happiness: Math.max(
+          10,
+          Math.min(100, career.player.happiness + (eff.happiness ?? 0)),
+        ),
+        fame: Math.max(1, Math.min(100, career.player.fame + (eff.fame ?? 0))),
+        relationships: nextRel,
+      },
     },
   };
 }

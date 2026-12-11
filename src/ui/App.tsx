@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { RotateCcw, Star } from 'lucide-react';
+import { Newspaper, RotateCcw, Save, Star } from 'lucide-react';
 import {
   getClubById,
   SERIES_D_CLUBS,
@@ -15,7 +15,9 @@ import {
   computeMarketValue,
   computeOverall,
   formatBrl,
+  getEffectiveMatchSkills,
   getTrainingSpec,
+  MAX_SOCIAL_ACTIONS_PER_WEEK,
   MAX_TRAININGS_PER_WEEK,
   POSITION_LABELS,
   RECOVERY_COST,
@@ -25,12 +27,27 @@ import {
   type SkillKey,
 } from '@/simulation/career';
 import {
+  computeSponsorMatchBonus,
+  computeTeammatePassBonus,
+  getSquadStatus,
+  getStoreItemById,
+  RELATIONSHIP_META,
+  RELATIONSHIP_ORDER,
+  STORE_ITEMS,
+  type RelationshipKey,
+  type StoreCategory,
+} from '@/simulation/careerLife';
+import { getDilemmaById } from '@/simulation/dilemmas';
+import { generatePostRoundNewspaper } from '@/simulation/newspaper';
+import {
   computeStandings,
   computeTopScorers,
   getClubFixtureForRound,
   getRoundFixtures,
 } from '@/simulation/leagueEngine';
 import { useGameStore } from '@/store/gameStore';
+import { NewspaperModal } from '@/ui/components/NewspaperModal';
+import { SaveManagerModal } from '@/ui/components/SaveManagerModal';
 import { StadiumFrame, type MenuTabId } from '@/ui/components/StadiumFrame';
 import { CreatePlayerScreen } from '@/ui/screens/CreatePlayerScreen';
 import {
@@ -57,25 +74,40 @@ function StarRow({ count, max = 10 }: { count: number; max?: number }) {
 }
 
 type LeagueSubTab = 'tabela' | 'artilharia' | 'rodada';
+type StoreSubTab = 'all' | StoreCategory;
 
 export function App() {
   const {
     version,
     activeScreen,
+    activeSlotId,
     career,
+    saveSlots,
     ballStyle,
     setActiveScreen,
     setBallStyle,
     startNewCareer,
     resetCareer,
+    saveToSlot,
+    loadFromSlot,
+    deleteSlot,
+    exportCareerJson,
+    importCareerJson,
     trainSkill,
     recoverEnergy,
+    interactRelationship,
+    buyStoreItem,
+    equipBoots,
+    answerDilemma,
     finishCareerMatch,
   } = useGameStore();
 
   const [activeTab, setActiveTab] = useState<MenuTabId>('perfil');
   const [leagueSubTab, setLeagueSubTab] = useState<LeagueSubTab>('tabela');
+  const [storeFilter, setStoreFilter] = useState<StoreSubTab>('all');
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [savesModalOpen, setSavesModalOpen] = useState(false);
+  const [newspaperOpen, setNewspaperOpen] = useState(false);
 
   const standings = useMemo(
     () => (career ? computeStandings(career.season, SERIES_D_CLUBS) : []),
@@ -113,6 +145,8 @@ export function App() {
 
   const careerMatchConfig = useMemo<MatchEngineConfig | undefined>(() => {
     if (!career || !nextFixture) return undefined;
+    const effectiveSkills = getEffectiveMatchSkills(career.player);
+    const homeBaseAi = buildPresetProfile('D', userClub.tacticalStyle);
     return {
       homeClub: {
         name: userClub.name,
@@ -126,40 +160,45 @@ export function App() {
       },
       homeKit: buildClubKitPalette(userClub, career.player.appearance),
       awayKit: buildClubKitPalette(opponentClub),
-      homeAiProfile: buildPresetProfile('D', userClub.tacticalStyle),
+      homeAiProfile: {
+        ...homeBaseAi,
+        userPassPriorityBonus: computeTeammatePassBonus(
+          career.player.relationships.teammates,
+        ),
+      },
       awayAiProfile: buildPresetProfile('D', opponentClub.tacticalStyle),
       playerJerseyNumber: career.player.appearance.jerseyNumber,
       initialPlayerStamina: career.player.energy,
       playerSkills: {
-        pace: career.player.skills.pace,
-        curve: career.player.skills.curve,
-        passing: career.player.skills.passing,
-        shooting: career.player.skills.shooting,
-        dribbling: career.player.skills.dribbling,
+        pace: effectiveSkills.pace,
+        curve: effectiveSkills.curve,
+        passing: effectiveSkills.passing,
+        shooting: effectiveSkills.shooting,
+        dribbling: effectiveSkills.dribbling,
       },
       ballStyle,
     };
   }, [career, nextFixture, userClub, opponentClub, ballStyle]);
 
-  const arenaConfig = useMemo(
-    () => ({
+  const arenaConfig = useMemo(() => {
+    const effectiveSkills = career ? getEffectiveMatchSkills(career.player) : null;
+    return {
       ballStyle,
       homeKit: career
         ? buildClubKitPalette(userClub, career.player.appearance)
         : undefined,
       playerJerseyNumber: career?.player.appearance.jerseyNumber,
-      playerSkills: career
+      playerSkills: effectiveSkills
         ? {
-            pace: career.player.skills.pace,
-            curve: career.player.skills.curve,
-            passing: career.player.skills.passing,
-            shooting: career.player.skills.shooting,
-            dribbling: career.player.skills.dribbling,
+            pace: effectiveSkills.pace,
+            curve: effectiveSkills.curve,
+            passing: effectiveSkills.passing,
+            shooting: effectiveSkills.shooting,
+            dribbling: effectiveSkills.dribbling,
           }
         : undefined,
-    }),
-    [ballStyle, career, userClub],
-  );
+    };
+  }, [ballStyle, career, userClub]);
 
   if (activeScreen === 'sprint1_arena') {
     return (
@@ -194,6 +233,7 @@ export function App() {
       });
       setFeedbackMsg(null);
       setActiveTab('perfil');
+      setNewspaperOpen(true);
     };
 
     return (
@@ -208,16 +248,32 @@ export function App() {
 
   if (!career || activeScreen === 'create_player') {
     return (
-      <CreatePlayerScreen
-        version={version}
-        onCreate={(input) => {
-          startNewCareer(input);
-          setFeedbackMsg(null);
-          setActiveTab('perfil');
-        }}
-        onQuickMatch={() => setActiveScreen('sprint2_match')}
-        onArena={() => setActiveScreen('sprint1_arena')}
-      />
+      <>
+        <CreatePlayerScreen
+          version={version}
+          onCreate={(input) => {
+            startNewCareer(input);
+            setFeedbackMsg(null);
+            setActiveTab('perfil');
+          }}
+          onQuickMatch={() => setActiveScreen('sprint2_match')}
+          onArena={() => setActiveScreen('sprint1_arena')}
+          onOpenSaves={() => setSavesModalOpen(true)}
+        />
+        {savesModalOpen && (
+          <SaveManagerModal
+            activeSlotId={activeSlotId}
+            hasActiveCareer={Boolean(career)}
+            slots={saveSlots}
+            onSaveSlot={saveToSlot}
+            onLoadSlot={loadFromSlot}
+            onDeleteSlot={deleteSlot}
+            onExportJson={exportCareerJson}
+            onImportJson={importCareerJson}
+            onClose={() => setSavesModalOpen(false)}
+          />
+        )}
+      </>
     );
   }
 
@@ -228,11 +284,6 @@ export function App() {
   const avgRating = computeAverageRating(player.seasonStats);
   const marketValue = computeMarketValue(player);
   const fameStars = Math.max(1, Math.min(10, Math.round(player.fame / 10)));
-  const seasonProgressPct = Math.round(
-    ((season.finished ? season.totalRounds : season.currentRound - 1) /
-      season.totalRounds) *
-      100,
-  );
 
   const displayedRoundNum =
     season.currentRound > 1 && !season.finished
@@ -253,6 +304,60 @@ export function App() {
     const res = recoverEnergy();
     if (res.ok) {
       setFeedbackMsg(`Fisioterapia concluída: +${RECOVERY_ENERGY_GAIN}% energia!`);
+    } else if (res.reason) {
+      setFeedbackMsg(res.reason);
+    }
+  };
+
+  const handleSocial = (key: RelationshipKey) => {
+    const res = interactRelationship(key);
+    if (res.ok) {
+      setFeedbackMsg(
+        `Relacionamento com ${RELATIONSHIP_META[key].label} subiu +${res.delta}!`,
+      );
+    } else if (res.reason) {
+      setFeedbackMsg(res.reason);
+    }
+  };
+
+  const handleBuyItem = (itemId: string) => {
+    const item = getStoreItemById(itemId);
+    const res = buyStoreItem(itemId);
+    if (res.ok && item) {
+      setFeedbackMsg(
+        item.category === 'boots'
+          ? `${item.name} comprada e equipada!`
+          : `${item.name} adquirida!`,
+      );
+    } else if (res.reason) {
+      setFeedbackMsg(res.reason);
+    }
+  };
+
+  const handleEquipBoots = (bootsId: string) => {
+    const item = getStoreItemById(bootsId);
+    const res = equipBoots(bootsId);
+    if (res.ok && item) {
+      setFeedbackMsg(`${item.name} equipada!`);
+    } else if (res.reason) {
+      setFeedbackMsg(res.reason);
+    }
+  };
+
+  const squadStatus = getSquadStatus(player.relationships.coach);
+  const sponsorPerMatch = computeSponsorMatchBonus(player.relationships.sponsor);
+  const equippedBoots = player.equippedBootsId
+    ? getStoreItemById(player.equippedBootsId)
+    : undefined;
+  const activeDilemma = career.activeDilemmaId
+    ? getDilemmaById(career.activeDilemmaId)
+    : undefined;
+  const latestNewspaper = generatePostRoundNewspaper(career, SERIES_D_CLUBS);
+
+  const handleAnswerDilemma = (choiceId: string) => {
+    const res = answerDilemma(choiceId);
+    if (res.ok && res.outcomeText) {
+      setFeedbackMsg(res.outcomeText);
     } else if (res.reason) {
       setFeedbackMsg(res.reason);
     }
@@ -359,7 +464,7 @@ export function App() {
                   <StarRow count={fameStars} max={10} />
                 </div>
                 <div className="nss-dark-bar border-l border-white/15 px-2.5 py-1 text-[11px] font-extrabold text-slate-200">
-                  {player.seasonStats.goals}G · {player.seasonStats.assists}A
+                  {squadStatus} • {player.seasonStats.goals}G · {player.seasonStats.assists}A
                 </div>
               </div>
             </div>
@@ -424,26 +529,35 @@ export function App() {
                 </>
               )}
 
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-4 gap-1">
                 <button
                   type="button"
                   onClick={() => setActiveScreen('sprint1_arena')}
-                  className="nss-btn rounded px-2 py-1 text-center text-[11px] font-extrabold text-[#1f2937]"
+                  className="nss-btn rounded px-1.5 py-1 text-center text-[11px] font-extrabold text-[#1f2937]"
                 >
                   Arena
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveScreen('sprint2_match')}
-                  className="nss-btn rounded px-2 py-1 text-center text-[11px] font-extrabold text-[#1f2937]"
+                  className="nss-btn rounded px-1.5 py-1 text-center text-[11px] font-extrabold text-[#1f2937]"
                 >
                   Amistoso
                 </button>
                 <button
                   type="button"
+                  onClick={() => setSavesModalOpen(true)}
+                  title="Gerenciar 3 slots de save e Exportar/Importar JSON"
+                  className="nss-btn flex items-center justify-center gap-1 rounded px-1.5 py-1 text-[11px] font-extrabold text-[#1d4ed8]"
+                >
+                  <Save className="h-3 w-3" />
+                  Saves
+                </button>
+                <button
+                  type="button"
                   onClick={resetCareer}
-                  title="Reiniciar e criar novo atleta"
-                  className="nss-btn flex items-center justify-center gap-1 rounded px-2 py-1 text-[11px] font-extrabold text-[#991b1b]"
+                  title="Criar novo atleta"
+                  className="nss-btn flex items-center justify-center gap-1 rounded px-1.5 py-1 text-[11px] font-extrabold text-[#991b1b]"
                 >
                   <RotateCcw className="h-3 w-3" />
                   Nova
@@ -452,7 +566,7 @@ export function App() {
             </div>
           </div>
 
-          {/* Resumo da última rodada jogada */}
+          {/* Resumo da última rodada jogada + botão da Gazeta da Bola */}
           {career.lastMatchSummary && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#16a34a]/60 bg-[#14261c]/90 px-3 py-1.5 text-xs text-white">
               <span>
@@ -469,12 +583,65 @@ export function App() {
                   ? ` (${career.lastMatchSummary.userGoals}G)`
                   : ''}
               </span>
-              <span className="font-extrabold text-[#fef08a]">
-                +{formatBrl(career.lastMatchSummary.wageEarned + career.lastMatchSummary.bonusEarned)}{' '}
-                <span className="text-[10px] font-normal text-slate-300">
-                  (salário + bônus)
+              <div className="flex items-center gap-2">
+                <span className="font-extrabold text-[#fef08a]">
+                  +{formatBrl(
+                    career.lastMatchSummary.wageEarned +
+                      career.lastMatchSummary.bonusEarned +
+                      (career.lastMatchSummary.sponsorBonus ?? 0),
+                  )}
                 </span>
-              </span>
+                {latestNewspaper && (
+                  <button
+                    type="button"
+                    onClick={() => setNewspaperOpen(true)}
+                    className="flex items-center gap-1 rounded border border-[#facc15]/60 bg-[#facc15] px-2 py-0.5 text-[10px] font-black text-[#111827] hover:brightness-105"
+                  >
+                    <Newspaper className="h-3 w-3" />
+                    Jornal
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Dilema Semanal (DNA NSS 5) */}
+          {activeDilemma && (
+            <div className="rounded border border-[#d97706]/70 bg-[#fffbeb]/95 p-2.5 shadow-sm">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-black text-[#92400e]">
+                  ⚡ DILEMA DA SEMANA: {activeDilemma.title}
+                </span>
+                <span className="rounded bg-[#fef3c7] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-[#b45309]">
+                  {activeDilemma.category}
+                </span>
+              </div>
+              <p className="mt-0.5 text-[11px] font-semibold text-[#1e293b]">
+                {activeDilemma.prompt}
+              </p>
+              <div className="mt-1.5 grid gap-1.5 sm:grid-cols-2">
+                {activeDilemma.choices.map((choice) => (
+                  <button
+                    key={choice.id}
+                    type="button"
+                    onClick={() => handleAnswerDilemma(choice.id)}
+                    className="nss-btn rounded px-2.5 py-1 text-left transition"
+                  >
+                    <p className="text-[11px] font-black text-[#0f172a]">
+                      {choice.label}
+                    </p>
+                    <p className="text-[9px] font-bold text-[#475569]">
+                      {choice.summary}
+                    </p>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {!activeDilemma && feedbackMsg && (
+            <div className="rounded border border-[#16a34a]/50 bg-[#14261c]/90 px-3 py-1 text-center text-xs font-bold text-[#86efac]">
+              {feedbackMsg}
             </div>
           )}
 
@@ -484,7 +651,7 @@ export function App() {
               { label: 'Felicidade', pct: player.happiness },
               { label: 'Habilidades (OVR)', pct: overall },
               { label: 'Energia Semanal', pct: player.energy },
-              { label: 'Temporada Série D', pct: seasonProgressPct },
+              { label: 'Estilo de Vida', pct: player.lifestylePct },
             ].map((bar) => (
               <div key={bar.label} className="nss-silver-bar rounded p-1.5">
                 <p className="mb-1 text-center text-[11px] font-extrabold text-[#1f2937]">
@@ -760,6 +927,212 @@ export function App() {
             })}
           </div>
         </div>
+      )}
+      {activeTab === 'relacoes' && (
+        <div className="space-y-2">
+          <div className="nss-silver-bar flex flex-wrap items-center justify-between gap-2 rounded-t px-3 py-1">
+            <span className="text-sm font-black tracking-wide text-[#1f2937]">
+              Relacionamentos ({career.socialActionsThisWeek}/{MAX_SOCIAL_ACTIONS_PER_WEEK} ações na semana)
+            </span>
+            <div className="flex items-center gap-2 text-[11px] font-extrabold text-[#1f2937]">
+              <span className="rounded bg-[#1e293b] px-2 py-0.5 text-[#4ade80]">
+                Elenco: {squadStatus}
+              </span>
+              <span className="rounded bg-[#1e293b] px-2 py-0.5 text-[#fef08a]">
+                Patrocínio: +{formatBrl(sponsorPerMatch)}/jogo
+              </span>
+            </div>
+          </div>
+
+          {feedbackMsg && (
+            <div className="rounded border border-[#16a34a]/50 bg-[#14261c]/90 px-3 py-1 text-center text-xs font-bold text-[#86efac]">
+              {feedbackMsg}
+            </div>
+          )}
+
+          <div className="space-y-1.5 rounded border border-[#8a94a2] bg-[#e2e8f0]/90 p-2.5">
+            {RELATIONSHIP_ORDER.map((key) => {
+              const meta = RELATIONSHIP_META[key];
+              const val = player.relationships[key];
+              const disabled =
+                career.socialActionsThisWeek >= MAX_SOCIAL_ACTIONS_PER_WEEK ||
+                player.money < meta.actionCost ||
+                player.energy < meta.actionEnergy ||
+                val >= 100;
+              return (
+                <div
+                  key={key}
+                  className="grid grid-cols-[1fr_132px] items-center gap-2 rounded border border-[#cbd5e1] bg-white/90 px-2.5 py-1.5"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center justify-between text-xs font-extrabold text-[#0f172a]">
+                      <span>{meta.label}</span>
+                      <span className="tabular-nums text-[#15803d]">{val}%</span>
+                    </div>
+                    <div className="my-1 h-2.5 w-full overflow-hidden rounded-sm border border-[#475569] bg-[#334155]">
+                      <div
+                        className="nss-green-fill h-full transition-all"
+                        style={{ width: `${val}%` }}
+                      />
+                    </div>
+                    <p className="truncate text-[10px] font-semibold text-[#475569]">
+                      {meta.effectDesc}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => handleSocial(key)}
+                    className={`rounded px-2 py-1.5 text-center text-[11px] font-extrabold leading-tight ${
+                      disabled
+                        ? 'cursor-not-allowed border border-[#94a3b8] bg-[#cbd5e1] text-[#64748b]'
+                        : 'nss-btn text-[#15803d]'
+                    }`}
+                  >
+                    <div>{meta.actionLabel}</div>
+                    <div className="text-[9px] font-bold opacity-85">
+                      +{meta.actionGain}% ·{' '}
+                      {meta.actionCost > 0 ? formatBrl(meta.actionCost) : 'Grátis'}
+                      {meta.actionEnergy > 0 ? ` · ${meta.actionEnergy}% En` : ''}
+                    </div>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'loja' && (
+        <div className="space-y-2">
+          <div className="nss-silver-bar flex flex-wrap items-center justify-between gap-2 rounded-t px-3 py-1">
+            <span className="text-sm font-black tracking-wide text-[#1f2937]">
+              Loja • Equipamentos &amp; Estilo de Vida
+            </span>
+            <div className="flex items-center gap-1">
+              {(
+                [
+                  ['all', 'Tudo'],
+                  ['boots', 'Chuteiras'],
+                  ['recovery', 'Energia'],
+                  ['lifestyle', 'Estilo'],
+                ] as const
+              ).map(([cat, label]) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setStoreFilter(cat)}
+                  className={`nss-btn rounded px-2 py-0.5 text-[11px] font-extrabold ${
+                    storeFilter === cat
+                      ? 'nss-btn-active text-[#0f2910]'
+                      : 'text-[#334155]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {equippedBoots && (
+            <div className="rounded border border-[#eab308]/60 bg-[#2b2207]/90 px-3 py-1 text-center text-[11px] font-bold text-[#fde047]">
+              Chuteira equipada em campo: <strong>{equippedBoots.name}</strong> ({equippedBoots.description})
+            </div>
+          )}
+
+          {feedbackMsg && (
+            <div className="rounded border border-[#16a34a]/50 bg-[#14261c]/90 px-3 py-1 text-center text-xs font-bold text-[#86efac]">
+              {feedbackMsg}
+            </div>
+          )}
+
+          <div className="max-h-[285px] space-y-1.5 overflow-y-auto rounded border border-[#8a94a2] bg-[#e2e8f0]/90 p-2">
+            {STORE_ITEMS.filter(
+              (item) => storeFilter === 'all' || item.category === storeFilter,
+            ).map((item) => {
+              const owned = !item.consumable && player.inventory.includes(item.id);
+              const isEquipped = player.equippedBootsId === item.id;
+              const canAfford = player.money >= item.price;
+
+              return (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between gap-2 rounded border border-[#cbd5e1] bg-white/95 px-2.5 py-1.5"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-black text-[#0f172a]">
+                        {item.name}
+                      </span>
+                      <span className="rounded bg-[#e2e8f0] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-[#475569]">
+                        {item.category === 'boots'
+                          ? 'Chuteira'
+                          : item.category === 'recovery'
+                            ? 'Energia'
+                            : 'Estilo'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] font-semibold text-[#475569]">
+                      {item.description}
+                    </p>
+                  </div>
+
+                  {owned && item.category === 'boots' ? (
+                    <button
+                      type="button"
+                      disabled={isEquipped}
+                      onClick={() => handleEquipBoots(item.id)}
+                      className={`shrink-0 rounded px-3 py-1 text-xs font-black ${
+                        isEquipped
+                          ? 'border border-[#15803d] bg-[#dcfce7] text-[#15803d]'
+                          : 'nss-btn text-[#1f2937]'
+                      }`}
+                    >
+                      {isEquipped ? 'Equipada' : 'Equipar'}
+                    </button>
+                  ) : owned ? (
+                    <span className="shrink-0 rounded border border-[#15803d]/40 bg-[#dcfce7] px-3 py-1 text-xs font-black text-[#15803d]">
+                      Adquirido
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!canAfford}
+                      onClick={() => handleBuyItem(item.id)}
+                      className={`shrink-0 rounded px-3 py-1 text-xs font-black ${
+                        canAfford
+                          ? 'nss-btn nss-btn-active text-[#0f2910]'
+                          : 'cursor-not-allowed border border-[#94a3b8] bg-[#cbd5e1] text-[#64748b]'
+                      }`}
+                    >
+                      {formatBrl(item.price)}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      {savesModalOpen && (
+        <SaveManagerModal
+          activeSlotId={activeSlotId}
+          hasActiveCareer={Boolean(career)}
+          slots={saveSlots}
+          onSaveSlot={saveToSlot}
+          onLoadSlot={loadFromSlot}
+          onDeleteSlot={deleteSlot}
+          onExportJson={exportCareerJson}
+          onImportJson={importCareerJson}
+          onClose={() => setSavesModalOpen(false)}
+        />
+      )}
+
+      {newspaperOpen && latestNewspaper && (
+        <NewspaperModal
+          edition={latestNewspaper}
+          onClose={() => setNewspaperOpen(false)}
+        />
       )}
     </StadiumFrame>
   );

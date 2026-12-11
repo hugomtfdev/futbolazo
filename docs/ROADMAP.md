@@ -118,13 +118,12 @@
 
 ---
 
-## Sprint 4 — Vida Fora de Campo (DNA NSS 5)
+## Sprint 4 — Vida Fora de Campo (DNA NSS 5) *(Concluída)*
 *Objetivo: adicionar o tempero de RPG fora das quatro linhas.*
-- [ ] 5 Relacionamentos (Técnico, Companheiros, Torcida, Parceiro/a, Patrocinador) impactando o jogo
-- [ ] Loja de Estilo de Vida e Equipamentos (chuteiras, recuperação, luxo/felicidade)
-- [ ] Motor de Dilemas e Eventos semanais com escolhas e consequências
-- [ ] Jornal esportivo pós-rodada com manchetes dinâmicas
-- [ ] Sistema completo de Save/Load (múltiplos slots + export/import JSON)
+- [x] **4.1 — 5 Relacionamentos + Loja de Estilo de Vida e Equipamentos (`careerLife.ts`, `career.ts`, `StadiumFrame.tsx`, `App.tsx`):** 5 pilares (`Técnico`, `Companheiros`, `Torcida`, `Parceiro(a)`, `Patrocinador`) com impacto real em campo (`userPassPriorityBonus`), status no elenco e bônus por jogo + Loja (chuteiras equipáveis com bônus de atributos, recuperação e estilo de vida) + migração de saves antigos
+- [x] **4.2 — Motor de Dilemas e Eventos Semanais (`dilemmas.ts`, `career.ts`, `App.tsx`):** catálogo brasileiro de dilemas semanais (coletiva, festa, treino extra, patrocinador, churrasco do elenco, escolinha, família, podcast) com 2–3 escolhas e impactos concretos em dinheiro, energia, fama, felicidade e relacionamentos
+- [x] **4.3 — Jornal Esportivo Pós-Rodada (`newspaper.ts`, `NewspaperModal.tsx`):** edição dinâmica da *Gazeta da Bola* após cada rodada com manchete principal reagindo a hat-trick/gols/nota/vitória/derrota, destaque individual e giro da Série D (liderança, maior placar e artilharia)
+- [x] **4.4 — Sistema Completo de Save/Load (`saveSystem.ts`, `SaveManagerModal.tsx`, `gameStore.ts`):** 3 slots de carreira com auto-save e resumo + Exportar/Importar JSON validado + migração automática do save único da Sprint 3 para o Slot 1
 
 ---
 

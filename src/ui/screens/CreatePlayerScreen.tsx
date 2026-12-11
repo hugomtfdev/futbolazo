@@ -23,6 +23,7 @@ interface CreatePlayerScreenProps {
   }) => void;
   onQuickMatch: () => void;
   onArena: () => void;
+  onOpenSaves?: () => void;
 }
 
 const POSITIONS: PlayerPosition[] = ['ATA', 'MEI', 'VOL', 'ZAG'];
@@ -32,6 +33,7 @@ export function CreatePlayerScreen({
   onCreate,
   onQuickMatch,
   onArena,
+  onOpenSaves,
 }: CreatePlayerScreenProps) {
   const [name, setName] = useState('Gabriel Rocha');
   const [jerseyNumber, setJerseyNumber] = useState(9);
@@ -82,6 +84,15 @@ export function CreatePlayerScreen({
             Nova Carreira • Criação de Atleta (16 Anos)
           </span>
           <div className="flex gap-1.5">
+            {onOpenSaves && (
+              <button
+                type="button"
+                onClick={onOpenSaves}
+                className="nss-btn rounded px-2 py-0.5 text-[11px] font-extrabold text-[#2563eb]"
+              >
+                Carregar Save
+              </button>
+            )}
             <button
               type="button"
               onClick={onQuickMatch}

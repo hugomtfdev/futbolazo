@@ -10,7 +10,7 @@ import {
   Zap,
 } from 'lucide-react';
 
-export type MenuTabId = 'perfil' | 'liga' | 'habilidades';
+export type MenuTabId = 'perfil' | 'liga' | 'habilidades' | 'relacoes' | 'loja';
 
 interface StadiumFrameProps {
   version: string;
@@ -209,20 +209,26 @@ export function StadiumFrame({
 
                   <button
                     type="button"
-                    disabled
-                    title="Relacionamentos (Sprint 4)"
-                    className="flex h-9 cursor-not-allowed items-center rounded border border-[#9aa3af] bg-[#d8dde4]/75 px-2 text-[#64748b] opacity-65"
+                    onClick={() => onSelectTab('relacoes')}
+                    title="Relacionamentos (Técnico, Elenco, Torcida, Parceiro, Patrocinador)"
+                    className={`nss-btn flex h-9 items-center gap-1 rounded px-2.5 text-xs font-extrabold text-[#1f2937] ${
+                      activeTab === 'relacoes' ? 'nss-btn-active' : ''
+                    }`}
                   >
-                    <Users className="h-4 w-4" />
+                    <Users className="h-4 w-4 text-[#9333ea]" />
+                    <span className="hidden sm:inline">Relações</span>
                   </button>
 
                   <button
                     type="button"
-                    disabled
-                    title="Estilo de Vida & Loja (Sprint 4)"
-                    className="flex h-9 cursor-not-allowed items-center rounded border border-[#9aa3af] bg-[#d8dde4]/75 px-2 text-[#64748b] opacity-65"
+                    onClick={() => onSelectTab('loja')}
+                    title="Loja de Estilo de Vida & Chuteiras"
+                    className={`nss-btn flex h-9 items-center gap-1 rounded px-2.5 text-xs font-extrabold text-[#1f2937] ${
+                      activeTab === 'loja' ? 'nss-btn-active' : ''
+                    }`}
                   >
-                    <ShoppingBag className="h-4 w-4" />
+                    <ShoppingBag className="h-4 w-4 text-[#ea580c]" />
+                    <span className="hidden sm:inline">Loja</span>
                   </button>
                 </>
               )}

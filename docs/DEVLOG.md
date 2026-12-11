@@ -4,6 +4,33 @@ Registro cronológico das decisões, entregas e aprendizados da nossa dupla indi
 
 ---
 
+## [2026-12-11] — Sprint 4.2–4.4: Dilemas Semanais, Jornal "Gazeta da Bola" & Save/Load em 3 Slots + JSON
+### Entregas Realizadas
+- **Motor de Dilemas Semanais (`src/simulation/dilemmas.ts`, `src/simulation/career.ts`, `src/ui/App.tsx`):**
+  - Catálogo com 8 dilemas brasileiros (zona mista, festa na véspera, treino extra de faltas, campanha do patrocinador, churrasco do elenco, escolinha do bairro, aniversário em família e podcast esportivo), seleção determinística sem repetição consecutiva e resolução com efeitos reais em dinheiro, energia, fama, felicidade e nos 5 relacionamentos.
+- **Jornal Esportivo Pós-Rodada (`src/simulation/newspaper.ts`, `src/ui/components/NewspaperModal.tsx`):**
+  - Geração automática da edição da *Gazeta da Bola* ao encerrar cada rodada (aberta automaticamente no pós-jogo e reabrível pelo botão `Jornal`), com manchete principal reativa (hat-trick, show em campo, vitória, empate ou tropeço), destaque do atleta e giro real da Série D.
+- **Sistema Completo de Save/Load (`src/simulation/saveSystem.ts`, `src/ui/components/SaveManagerModal.tsx`, `src/store/gameStore.ts`, `src/ui/screens/CreatePlayerScreen.tsx`):**
+  - **3 slots de carreira** (`Slot 1`, `Slot 2`, `Slot 3`) com resumo (nome, clube, temporada, rodada, OVR, saldo), auto-save no slot ativo, migração automática do save único da Sprint 3 para o Slot 1 e **Exportar / Importar JSON** validado.
+- **Validação (`tests/simulation/careerLife.test.ts`):** **26/26 suítes, 146/146 testes passando** e `tsc -b && vite build` limpo.
+
+### Marco Concluído
+- **Sprint 4 — Vida Fora de Campo (DNA NSS 5) 100% concluída!** Próxima fronteira: **Sprint 5 — Expansão, Polimento & Build Desktop PC**.
+
+---
+
+## [2026-12-11] — Sprint 4.1: 5 Relacionamentos & Loja de Estilo de Vida e Equipamentos
+### Entregas Realizadas
+- **5 Relacionamentos (`src/simulation/careerLife.ts`, `src/simulation/career.ts`):**
+  - Pilares `Técnico` (define status `Reserva`/`Titular`/`Capitão`), `Companheiros` (escala `userPassPriorityBonus` na IA 3.0 em campo), `Torcida` (fama/moral), `Parceiro(a)` (felicidade) e `Patrocinador` (bônus em R$ pago a cada partida oficial).
+  - Atualização automática pós-partida conforme nota, gols, assistências e resultado + 2 ações sociais semanais no Hub (`Relações`).
+- **Loja de Estilo de Vida & Equipamentos (`careerLife.ts`, `src/store/gameStore.ts`, `src/ui/App.tsx`, `src/ui/components/StadiumFrame.tsx`):**
+  - Desbloqueadas as abas **Relações** e **Loja** no `StadiumFrame`.
+  - Catálogo com chuteiras (bônus reais somados aos atributos em campo via `getEffectiveMatchSkills`), consumíveis de energia e itens de estilo de vida/luxo + `normalizeCareerState` para migrar saves antigos da Sprint 3 sem perda.
+- **Validação (`tests/simulation/careerLife.test.ts`):** **26/26 suítes, 143/143 testes passando** e `tsc -b && vite build` limpo.
+
+---
+
 ## [2026-12-11] — Arena de Treino: Atleta de Teste OVR 99 (Exclusivo para Testes)
 ### Entregas Realizadas
 - **Atleta Maximizado na Arena (`src/engine/match/player.ts`, `src/engine/renderer/characterSprites.ts`, `src/engine/match/trainingArenaEngine.ts`, `src/ui/screens/TrainingArenaScreen.tsx`):**
