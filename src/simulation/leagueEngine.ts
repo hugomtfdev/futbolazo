@@ -1,6 +1,10 @@
 import {
+  ALL_CLUBS,
+  getClubById,
+  getClubsByDivision,
   SERIES_D_CLUBS,
   type ClubDefinition,
+  type LeagueDivision,
 } from '@/data/brazilianLeague';
 import { type TacticalStyle } from '@/engine/ai/aiPresets';
 
@@ -58,11 +62,65 @@ export interface TopScorerRow {
 
 export interface LeagueSeasonState {
   seasonYear: number;
-  division: 'D';
+  division: LeagueDivision;
+  /** IDs dos 16 clubes participantes desta temporada (suporta acesso/rebaixamento dinâmico) */
+  clubIds?: string[];
   currentRound: number;
   totalRounds: number;
   fixtures: Fixture[];
   finished: boolean;
+}
+
+export interface SeasonOutcome {
+  rank: number;
+  champion: boolean;
+  promoted: boolean;
+  relegated: boolean;
+  nextDivision: LeagueDivision;
+}
+
+export function getNextDivisionUp(div: LeagueDivision): LeagueDivision | null {
+  if (div === 'D') return 'C';
+  if (div === 'C') return 'B';
+  if (div === 'B') return 'A';
+  return null;
+}
+
+export function getNextDivisionDown(div: LeagueDivision): LeagueDivision | null {
+  if (div === 'A') return 'B';
+  if (div === 'B') return 'C';
+  if (div === 'C') return 'D';
+  return null;
+}
+
+/** Resolve a lista de clubes participantes da temporada atual. */
+export function getSeasonClubs(
+  season: LeagueSeasonState,
+  fallbackClubs?: readonly ClubDefinition[],
+): ClubDefinition[] {
+  if (season.clubIds && season.clubIds.length > 0) {
+    const resolved = season.clubIds
+      .map((id) => getClubById(id, ALL_CLUBS))
+      .filter((c): c is ClubDefinition => Boolean(c));
+    if (resolved.length === season.clubIds.length) {
+      return resolved;
+    }
+  }
+  return [...(fallbackClubs ?? getClubsByDivision(season.division))];
+}
+
+/** Monta a grade de 16 clubes da divisão-alvo garantindo a presença de `mustIncludeClubId`. */
+export function buildDivisionRosterWithClub(
+  targetDivision: LeagueDivision,
+  mustIncludeClubId: string,
+): ClubDefinition[] {
+  const base = [...getClubsByDivision(targetDivision)];
+  if (base.some((c) => c.id === mustIncludeClubId)) {
+    return base;
+  }
+  const club = getClubById(mustIncludeClubId, ALL_CLUBS);
+  if (!club) return base;
+  return [club, ...base.slice(0, base.length - 1)];
 }
 
 /** PRNG Mulberry32 determinístico para calendário e simulação de rodadas. */
@@ -160,13 +218,15 @@ export function createLeagueSeason(
   clubs: readonly ClubDefinition[] = SERIES_D_CLUBS,
   seasonYear = 2026,
   seed = 2026,
+  division: LeagueDivision = 'D',
 ): LeagueSeasonState {
   const clubIds = clubs.map((c) => c.id);
   const fixtures = generateRoundRobinSchedule(clubIds, seed);
   const totalRounds = (clubs.length - 1) * 2;
   return {
     seasonYear,
-    division: 'D',
+    division,
+    clubIds,
     currentRound: 1,
     totalRounds,
     fixtures,
@@ -305,11 +365,12 @@ export function recordMatchResult(
 export function simulateRemainingRoundFixtures(
   season: LeagueSeasonState,
   round: number = season.currentRound,
-  clubs: readonly ClubDefinition[] = SERIES_D_CLUBS,
+  clubs?: readonly ClubDefinition[],
   seed?: number,
 ): LeagueSeasonState {
+  const activeClubs = clubs ?? getSeasonClubs(season);
   const clubsById = new Map<string, ClubDefinition>(
-    clubs.map((c) => [c.id, c]),
+    activeClubs.map((c) => [c.id, c]),
   );
   const rng = createSeededRng(seed ?? season.seasonYear * 1000 + round * 97);
 
@@ -367,10 +428,11 @@ export function getClubFixtureForRound(
  */
 export function computeStandings(
   season: LeagueSeasonState,
-  clubs: readonly ClubDefinition[] = SERIES_D_CLUBS,
+  clubs?: readonly ClubDefinition[],
 ): StandingRow[] {
+  const activeClubs = clubs ?? getSeasonClubs(season);
   const map = new Map<string, StandingRow>();
-  for (const club of clubs) {
+  for (const club of activeClubs) {
     map.set(club.id, {
       clubId: club.id,
       clubName: club.name,
@@ -447,10 +509,11 @@ export function computeStandings(
 /** Ranking de artilheiros da competição a partir de todos os gols registrados. */
 export function computeTopScorers(
   season: LeagueSeasonState,
-  clubs: readonly ClubDefinition[] = SERIES_D_CLUBS,
+  clubs?: readonly ClubDefinition[],
   limit = 15,
 ): TopScorerRow[] {
-  const shortById = new Map(clubs.map((c) => [c.id, c.shortName]));
+  const activeClubs = clubs ?? getSeasonClubs(season);
+  const shortById = new Map(activeClubs.map((c) => [c.id, c.shortName]));
   const tally = new Map<string, TopScorerRow>();
 
   for (const f of season.fixtures) {
@@ -479,4 +542,29 @@ export function computeTopScorers(
       return a.playerName.localeCompare(b.playerName, 'pt-BR');
     })
     .slice(0, Math.max(1, limit));
+}
+
+/** Calcula o desfecho da temporada para um clube (Campeão, Acesso G4 ou Rebaixamento Z4). */
+export function computeSeasonOutcome(
+  season: LeagueSeasonState,
+  clubId: string,
+  clubs?: readonly ClubDefinition[],
+): SeasonOutcome {
+  const standings = computeStandings(season, clubs);
+  const idx = standings.findIndex((r) => r.clubId === clubId);
+  const rank = idx >= 0 ? idx + 1 : standings.length;
+  const total = standings.length;
+
+  const up = getNextDivisionUp(season.division);
+  const down = getNextDivisionDown(season.division);
+  const promoted = up !== null && rank <= 4;
+  const relegated = down !== null && rank > total - 4;
+  const champion = rank === 1;
+  const nextDivision: LeagueDivision = promoted
+    ? up!
+    : relegated
+      ? down!
+      : season.division;
+
+  return { rank, champion, promoted, relegated, nextDivision };
 }

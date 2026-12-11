@@ -1,6 +1,6 @@
 import {
+  DIVISION_META,
   getClubById,
-  SERIES_D_CLUBS,
   type ClubDefinition,
 } from '@/data/brazilianLeague';
 import { type CareerState } from '@/simulation/career';
@@ -8,6 +8,7 @@ import {
   computeStandings,
   computeTopScorers,
   getRoundFixtures,
+  getSeasonClubs,
 } from '@/simulation/leagueEngine';
 
 /**
@@ -27,38 +28,40 @@ export interface NewspaperEdition {
 
 export function generatePostRoundNewspaper(
   career: CareerState,
-  clubs: readonly ClubDefinition[] = SERIES_D_CLUBS,
+  clubs?: readonly ClubDefinition[],
 ): NewspaperEdition | null {
   const summary = career.lastMatchSummary;
   if (!summary) return null;
 
   const { player, season } = career;
-  const userClub = getClubById(player.clubId, clubs) ?? clubs[0];
+  const activeClubs = clubs ?? getSeasonClubs(season);
+  const divLabel = DIVISION_META[season.division].shortName;
+  const userClub = getClubById(player.clubId, activeClubs) ?? activeClubs[0];
   const oppId =
     summary.homeClubId === player.clubId ? summary.awayClubId : summary.homeClubId;
-  const oppClub = getClubById(oppId, clubs) ?? clubs[1];
+  const oppClub = getClubById(oppId, activeClubs) ?? activeClubs[1];
 
-  const standings = computeStandings(season, clubs);
+  const standings = computeStandings(season, activeClubs);
   const userRank = Math.max(
     1,
     standings.findIndex((r) => r.clubId === player.clubId) + 1,
   );
   const leader = standings[0];
-  const topScorer = computeTopScorers(season, clubs, 1)[0];
+  const topScorer = computeTopScorers(season, activeClubs, 1)[0];
 
-  const scoreText = `${getClubById(summary.homeClubId, clubs)?.shortName ?? 'CAS'} ${summary.homeGoals}×${summary.awayGoals} ${getClubById(summary.awayClubId, clubs)?.shortName ?? 'VIS'}`;
+  const scoreText = `${getClubById(summary.homeClubId, activeClubs)?.shortName ?? 'CAS'} ${summary.homeGoals}×${summary.awayGoals} ${getClubById(summary.awayClubId, activeClubs)?.shortName ?? 'VIS'}`;
 
   let mainHeadline: string;
   let subHeadline: string;
 
   if (summary.userGoals >= 3) {
-    mainHeadline = `NOITE HISTÓRICA! ${player.name.toUpperCase()} FAZ ${summary.userGoals} GOLS E INCENDEIA A SÉRIE D!`;
+    mainHeadline = `NOITE HISTÓRICA! ${player.name.toUpperCase()} FAZ ${summary.userGoals} GOLS E INCENDEIA A ${divLabel.toUpperCase()}!`;
     subHeadline = `Com nota ${summary.userRating.toFixed(1)}, a joia de ${player.age} anos comanda o ${userClub.name} (${scoreText}).`;
   } else if (summary.userRating >= 8.2 && summary.outcome === 'V') {
     mainHeadline = `SHOW DE ${player.name.toUpperCase()}! ${userClub.name.toUpperCase()} BATE O ${oppClub.shortName}!`;
-    subHeadline = `Atuação de gala (${summary.userRating.toFixed(1)}) leva o ${userClub.shortName} ao ${userRank}º lugar da tabela.`;
+    subHeadline = `Atuação de gala (${summary.userRating.toFixed(1)}) leva o ${userClub.shortName} ao ${userRank}º lugar da ${divLabel}.`;
   } else if (summary.outcome === 'V') {
-    mainHeadline = `${userClub.name.toUpperCase()} VENCE O ${oppClub.name.toUpperCase()} E SONHA COM O G4!`;
+    mainHeadline = `${userClub.name.toUpperCase()} VENCE O ${oppClub.name.toUpperCase()} E EMBALA NA ${divLabel.toUpperCase()}!`;
     subHeadline = `Placar de ${scoreText} coloca o clube na ${userRank}ª posição após a Rodada ${summary.round}.`;
   } else if (summary.outcome === 'E') {
     mainHeadline = `TUDO IGUAL! ${userClub.shortName} E ${oppClub.shortName} EMPATAM EM JOGO DISPUTADO`;
@@ -83,19 +86,19 @@ export function generatePostRoundNewspaper(
   const roundHighlights: string[] = [];
   if (leader) {
     roundHighlights.push(
-      `Liderança: ${leader.clubName} soma ${leader.points} pts (${leader.wins}V, SG ${leader.goalDiff >= 0 ? '+' : ''}${leader.goalDiff}).`,
+      `Liderança (${divLabel}): ${leader.clubName} soma ${leader.points} pts (${leader.wins}V, SG ${leader.goalDiff >= 0 ? '+' : ''}${leader.goalDiff}).`,
     );
   }
   if (biggestMatch) {
-    const h = getClubById(biggestMatch.homeClubId, clubs)?.shortName ?? 'CAS';
-    const a = getClubById(biggestMatch.awayClubId, clubs)?.shortName ?? 'VIS';
+    const h = getClubById(biggestMatch.homeClubId, activeClubs)?.shortName ?? 'CAS';
+    const a = getClubById(biggestMatch.awayClubId, activeClubs)?.shortName ?? 'VIS';
     roundHighlights.push(
       `Jogo mais movimentado da rodada: ${h} ${biggestMatch.homeGoals}×${biggestMatch.awayGoals} ${a}.`,
     );
   }
   if (topScorer) {
     roundHighlights.push(
-      `Artilharia da Série D: ${topScorer.playerName} (${topScorer.clubShortName}) lidera com ${topScorer.goals} gol(s).`,
+      `Artilharia da ${divLabel}: ${topScorer.playerName} (${topScorer.clubShortName}) lidera com ${topScorer.goals} gol(s).`,
     );
   }
 

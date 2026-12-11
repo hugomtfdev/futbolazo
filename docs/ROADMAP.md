@@ -127,10 +127,10 @@
 
 ---
 
-## Sprint 5 — Expansão, Polimento & Build Desktop PC
-*Objetivo: preparar o jogo para lançamento indie.*
-- [ ] Pirâmide completa de divisões (Série D → C → B → A) com acesso e rebaixamento
-- [ ] Mercado de transferências, agentes e negociação de contratos
-- [ ] Copa Nacional e convocação para a Seleção
-- [ ] Áudio completo (torcida, apito, chutes, efeitos de UI) e polimento visual
-- [ ] Empacotamento Desktop Windows (`.exe`) via Tauri ou Electron
+## Sprint 5 — Expansão & Polimento Web *(Em andamento)*
+*Objetivo: expandir a carreira até a elite brasileira e polir a experiência Web (empacotamento desktop `.exe` adiado para depois).*
+- [x] **5.1 — Pirâmide Completa de Divisões (Série D → C → B → A) & Transição de Temporada (`brazilianLeague.ts`, `leagueEngine.ts`, `career.ts`, `App.tsx`):** 64 clubes brasileiros fictícios (16 por divisão, OVR 47–90), G4 de acesso e Z4 de rebaixamento, escala real de IA por divisão (`buildPresetProfile(division, style)`), histórico/troféus e botão de avanço para nova temporada
+- [ ] **5.2 — Mercado de Transferências, Agentes & Negociação de Contratos**
+- [ ] **5.3 — Copa Nacional & Convocação para a Seleção**
+- [ ] **5.4 — Áudio Completo (Torcida, Apitos, Efeitos de UI) & Polimento Visual**
+- [ ] *(Adiado)* Empacotamento Desktop Windows (`.exe`) via Tauri ou Electron

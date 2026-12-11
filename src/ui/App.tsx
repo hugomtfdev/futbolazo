@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Newspaper, RotateCcw, Save, Star } from 'lucide-react';
 import {
+  ALL_CLUBS,
+  DIVISION_META,
   getClubById,
   SERIES_D_CLUBS,
 } from '@/data/brazilianLeague';
@@ -40,10 +42,12 @@ import {
 import { getDilemmaById } from '@/simulation/dilemmas';
 import { generatePostRoundNewspaper } from '@/simulation/newspaper';
 import {
+  computeSeasonOutcome,
   computeStandings,
   computeTopScorers,
   getClubFixtureForRound,
   getRoundFixtures,
+  getSeasonClubs,
 } from '@/simulation/leagueEngine';
 import { useGameStore } from '@/store/gameStore';
 import { NewspaperModal } from '@/ui/components/NewspaperModal';
@@ -100,6 +104,7 @@ export function App() {
     equipBoots,
     answerDilemma,
     finishCareerMatch,
+    advanceNextSeason,
   } = useGameStore();
 
   const [activeTab, setActiveTab] = useState<MenuTabId>('perfil');
@@ -109,17 +114,21 @@ export function App() {
   const [savesModalOpen, setSavesModalOpen] = useState(false);
   const [newspaperOpen, setNewspaperOpen] = useState(false);
 
-  const standings = useMemo(
-    () => (career ? computeStandings(career.season, SERIES_D_CLUBS) : []),
+  const seasonClubs = useMemo(
+    () => (career ? getSeasonClubs(career.season) : [...SERIES_D_CLUBS]),
     [career],
   );
+  const standings = useMemo(
+    () => (career ? computeStandings(career.season, seasonClubs) : []),
+    [career, seasonClubs],
+  );
   const topScorers = useMemo(
-    () => (career ? computeTopScorers(career.season, SERIES_D_CLUBS, 12) : []),
-    [career],
+    () => (career ? computeTopScorers(career.season, seasonClubs, 12) : []),
+    [career, seasonClubs],
   );
 
   const userClub = career
-    ? getClubById(career.player.clubId, SERIES_D_CLUBS) ?? SERIES_D_CLUBS[0]
+    ? getClubById(career.player.clubId, ALL_CLUBS) ?? seasonClubs[0]
     : SERIES_D_CLUBS[0];
 
   const nextFixture = career
@@ -139,14 +148,15 @@ export function App() {
     nextFixture && career
       ? getClubById(
           userIsHomeInFixture ? nextFixture.awayClubId : nextFixture.homeClubId,
-          SERIES_D_CLUBS,
-        ) ?? SERIES_D_CLUBS[1]
+          ALL_CLUBS,
+        ) ?? seasonClubs[1]
       : SERIES_D_CLUBS[1];
 
   const careerMatchConfig = useMemo<MatchEngineConfig | undefined>(() => {
     if (!career || !nextFixture) return undefined;
     const effectiveSkills = getEffectiveMatchSkills(career.player);
-    const homeBaseAi = buildPresetProfile('D', userClub.tacticalStyle);
+    const tier = career.season.division;
+    const homeBaseAi = buildPresetProfile(tier, userClub.tacticalStyle);
     return {
       homeClub: {
         name: userClub.name,
@@ -166,7 +176,7 @@ export function App() {
           career.player.relationships.teammates,
         ),
       },
-      awayAiProfile: buildPresetProfile('D', opponentClub.tacticalStyle),
+      awayAiProfile: buildPresetProfile(tier, opponentClub.tacticalStyle),
       playerJerseyNumber: career.player.appearance.jerseyNumber,
       initialPlayerStamina: career.player.energy,
       playerSkills: {
@@ -352,7 +362,11 @@ export function App() {
   const activeDilemma = career.activeDilemmaId
     ? getDilemmaById(career.activeDilemmaId)
     : undefined;
-  const latestNewspaper = generatePostRoundNewspaper(career, SERIES_D_CLUBS);
+  const latestNewspaper = generatePostRoundNewspaper(career, seasonClubs);
+  const divisionMeta = DIVISION_META[season.division];
+  const seasonOutcome = season.finished
+    ? computeSeasonOutcome(season, player.clubId, seasonClubs)
+    : null;
 
   const handleAnswerDilemma = (choiceId: string) => {
     const res = answerDilemma(choiceId);
@@ -365,7 +379,8 @@ export function App() {
 
   const handlePrimaryPlay = () => {
     if (season.finished) {
-      resetCareer();
+      advanceNextSeason();
+      setFeedbackMsg(null);
       return;
     }
     setActiveScreen('career_match');
@@ -382,7 +397,7 @@ export function App() {
       onPlayAction={handlePrimaryPlay}
       playButtonLabel={
         season.finished
-          ? 'NOVA CARREIRA'
+          ? `INICIAR ${season.seasonYear + 1} (${DIVISION_META[seasonOutcome?.nextDivision ?? season.division].shortName.toUpperCase()})`
           : `JOGAR RODADA ${season.currentRound}`
       }
       nextStepLabel={
@@ -406,9 +421,19 @@ export function App() {
             <span className="text-sm font-black tracking-wide text-[#1f2937]">
               Hub Semanal • Semana {career.week} • {POSITION_LABELS[player.position]} ({player.age} anos)
             </span>
-            <span className="rounded bg-[#1e293b] px-2 py-0.5 text-[11px] font-black text-[#4ade80]">
-              OVR {overall}
-            </span>
+            <div className="flex items-center gap-1.5">
+              {player.trophies.length > 0 && (
+                <span
+                  title={player.trophies.join(' · ')}
+                  className="rounded bg-[#3a2f0b] px-2 py-0.5 text-[11px] font-black text-[#fde047]"
+                >
+                  🏆 {player.trophies.length}
+                </span>
+              )}
+              <span className="rounded bg-[#1e293b] px-2 py-0.5 text-[11px] font-black text-[#4ade80]">
+                OVR {overall}
+              </span>
+            </div>
           </div>
 
           <div className="grid gap-2.5 md:grid-cols-[1.3fr_1fr]">
@@ -425,7 +450,7 @@ export function App() {
                   {userClub.name.toUpperCase()}
                 </div>
                 <div className="nss-dark-bar px-3 py-1.5 text-center text-sm font-bold text-white">
-                  {userRank}º • Série D Brasil
+                  {userRank}º • {divisionMeta.name}
                 </div>
               </div>
 
@@ -471,14 +496,20 @@ export function App() {
 
             {/* Coluna direita: Agenda do Próximo Jogo */}
             <div className="flex flex-col justify-between gap-2 rounded border border-[#7c8796] bg-[#e2e8f0]/90 p-2">
-              {season.finished ? (
+              {season.finished && seasonOutcome ? (
                 <div className="space-y-1.5 text-center">
                   <p className="text-xs font-black text-[#15803d]">
                     TEMPORADA {season.seasonYear} ENCERRADA!
                   </p>
                   <p className="text-xs font-bold text-[#1e293b]">
-                    Posição final: <strong>{userRank}º lugar</strong>{' '}
-                    {userRank <= 4 ? '🏆 ACESSO GARANTIDO (G4)!' : '• Permaneceu na Série D'}
+                    Posição final: <strong>{seasonOutcome.rank}º lugar</strong>{' '}
+                    {seasonOutcome.champion
+                      ? `🏆 CAMPEÃO DA ${divisionMeta.shortName.toUpperCase()}!`
+                      : seasonOutcome.promoted
+                        ? `⬆ ACESSO À ${DIVISION_META[seasonOutcome.nextDivision].shortName.toUpperCase()}!`
+                        : seasonOutcome.relegated
+                          ? `⬇ REBAIXADO À ${DIVISION_META[seasonOutcome.nextDivision].shortName.toUpperCase()}`
+                          : `• Permaneceu na ${divisionMeta.shortName}`}
                   </p>
                   <p className="text-[11px] font-semibold text-[#475569]">
                     {player.seasonStats.matchesPlayed} jogos • {player.seasonStats.goals} gols •{' '}
@@ -703,7 +734,12 @@ export function App() {
         <div className="space-y-2">
           <div className="nss-silver-bar flex items-center justify-between rounded-t px-3 py-1">
             <span className="text-sm font-black tracking-wide text-[#1f2937]">
-              Série D Brasil {season.seasonYear} • 16 Clubes (G4 sobe)
+              {divisionMeta.name} {season.seasonYear} • 16 Clubes{' '}
+              {divisionMeta.hasPromotion && divisionMeta.hasRelegation
+                ? '(G4 sobe · Z4 cai)'
+                : divisionMeta.hasPromotion
+                  ? '(G4 sobe)'
+                  : '(1º Campeão · Z4 cai)'}
             </span>
             <div className="flex gap-1">
               {(
@@ -743,20 +779,29 @@ export function App() {
               </div>
               {standings.map((row, idx) => {
                 const isUserClub = row.clubId === player.clubId;
-                const isG4 = idx < 4;
+                const isG4 = idx < 4 && (divisionMeta.hasPromotion || idx === 0);
+                const isZ4 = divisionMeta.hasRelegation && idx >= standings.length - 4;
                 return (
                   <div
                     key={row.clubId}
                     className={`grid grid-cols-[30px_1fr_28px_28px_28px_28px_36px_38px] items-center border-t border-[#cbd5e1] px-2 py-1 text-xs font-bold ${
                       isUserClub
                         ? 'bg-[#32f028]/35 text-[#082406]'
-                        : idx % 2 === 0
-                          ? 'bg-white text-[#1f2937]'
-                          : 'bg-[#eef2f6] text-[#1f2937]'
+                        : isZ4
+                          ? 'bg-[#fee2e2]/80 text-[#7f1d1d]'
+                          : idx % 2 === 0
+                            ? 'bg-white text-[#1f2937]'
+                            : 'bg-[#eef2f6] text-[#1f2937]'
                     }`}
                   >
                     <span
-                      className={`font-black ${isG4 ? 'text-[#15803d]' : 'text-[#475569]'}`}
+                      className={`font-black ${
+                        isG4
+                          ? 'text-[#15803d]'
+                          : isZ4
+                            ? 'text-[#b91c1c]'
+                            : 'text-[#475569]'
+                      }`}
                     >
                       {idx + 1}º
                     </span>

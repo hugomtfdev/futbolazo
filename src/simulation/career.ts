@@ -1,11 +1,17 @@
 import {
+  ALL_CLUBS,
+  DIVISION_META,
   getClubById,
   SERIES_D_CLUBS,
   type ClubDefinition,
+  type LeagueDivision,
 } from '@/data/brazilianLeague';
 import {
+  buildDivisionRosterWithClub,
+  computeSeasonOutcome,
   createLeagueSeason,
   getClubFixtureForRound,
+  getSeasonClubs,
   recordMatchResult,
   simulateRemainingRoundFixtures,
   type LeagueSeasonState,
@@ -61,6 +67,19 @@ export interface CareerSeasonStats {
   losses: number;
 }
 
+export interface SeasonHistoryRecord {
+  seasonYear: number;
+  division: LeagueDivision;
+  clubId: string;
+  finalRank: number;
+  goals: number;
+  assists: number;
+  avgRating: number;
+  champion: boolean;
+  promoted: boolean;
+  relegated: boolean;
+}
+
 export interface CareerPlayer {
   name: string;
   age: number;
@@ -77,6 +96,8 @@ export interface CareerPlayer {
   relationships: CareerRelationships;
   inventory: string[];
   equippedBootsId: string | null;
+  trophies: string[];
+  careerHistory: SeasonHistoryRecord[];
   seasonStats: CareerSeasonStats;
 }
 
@@ -262,6 +283,8 @@ export function createCareer(input: {
       relationships: createInitialRelationships(),
       inventory: [],
       equippedBootsId: null,
+      trophies: [],
+      careerHistory: [],
       seasonStats: {
         matchesPlayed: 0,
         goals: 0,
@@ -299,6 +322,10 @@ export function normalizeCareerState(raw: CareerState): CareerState {
       relationships: raw.player.relationships ?? createInitialRelationships(),
       inventory: Array.isArray(raw.player.inventory) ? raw.player.inventory : [],
       equippedBootsId: raw.player.equippedBootsId ?? null,
+      trophies: Array.isArray(raw.player.trophies) ? raw.player.trophies : [],
+      careerHistory: Array.isArray(raw.player.careerHistory)
+        ? raw.player.careerHistory
+        : [],
     },
     lastMatchSummary: raw.lastMatchSummary
       ? {
@@ -438,9 +465,10 @@ export interface CareerMatchOutcomeInput {
 export function completeCareerMatch(
   career: CareerState,
   input: CareerMatchOutcomeInput,
-  clubs: readonly ClubDefinition[] = SERIES_D_CLUBS,
+  clubs?: readonly ClubDefinition[],
 ): CareerState {
   const { player, season } = career;
+  const activeClubs = clubs ?? getSeasonClubs(season);
   const fixture =
     season.fixtures.find((f) => f.id === input.fixtureId) ??
     getClubFixtureForRound(season, player.clubId, season.currentRound);
@@ -450,8 +478,8 @@ export function completeCareerMatch(
   }
 
   const userIsHome = fixture.homeClubId === player.clubId;
-  const homeClub = getClubById(fixture.homeClubId, clubs) ?? clubs[0];
-  const awayClub = getClubById(fixture.awayClubId, clubs) ?? clubs[1];
+  const homeClub = getClubById(fixture.homeClubId, activeClubs) ?? activeClubs[0];
+  const awayClub = getClubById(fixture.awayClubId, activeClubs) ?? activeClubs[1];
 
   const userClubGoals = userIsHome ? input.homeGoals : input.awayGoals;
   const oppClubGoals = userIsHome ? input.awayGoals : input.homeGoals;
@@ -490,7 +518,11 @@ export function completeCareerMatch(
     awayGoals: input.awayGoals,
     goalScorers,
   });
-  nextSeason = simulateRemainingRoundFixtures(nextSeason, fixture.round, clubs);
+  nextSeason = simulateRemainingRoundFixtures(
+    nextSeason,
+    fixture.round,
+    activeClubs,
+  );
 
   const outcome: 'V' | 'E' | 'D' =
     userClubGoals > oppClubGoals
@@ -788,5 +820,103 @@ export function resolveWeeklyDilemma(
         relationships: nextRel,
       },
     },
+  };
+}
+
+/**
+ * Sprint 5.1 — Encerra a temporada atual, aplica acesso (G4) ou rebaixamento (Z4),
+ * registra histórico/troféu, envelhece +1 ano, ajusta salário pela divisão e gera nova temporada.
+ */
+export function startNextSeason(
+  career: CareerState,
+  targetClubId?: string,
+  targetDivisionOverride?: LeagueDivision,
+): CareerState {
+  const { player, season } = career;
+  const outcome = computeSeasonOutcome(season, player.clubId);
+
+  const nextClubId = targetClubId ?? player.clubId;
+  const nextDivision = targetDivisionOverride ?? outcome.nextDivision;
+  const nextYear = season.seasonYear + 1;
+  const nextRoster = buildDivisionRosterWithClub(nextDivision, nextClubId);
+
+  const historyEntry: SeasonHistoryRecord = {
+    seasonYear: season.seasonYear,
+    division: season.division,
+    clubId: player.clubId,
+    finalRank: outcome.rank,
+    goals: player.seasonStats.goals,
+    assists: player.seasonStats.assists,
+    avgRating: computeAverageRating(player.seasonStats),
+    champion: outcome.champion,
+    promoted: outcome.promoted,
+    relegated: outcome.relegated,
+  };
+
+  const nextTrophies = [...(player.trophies ?? [])];
+  if (outcome.champion) {
+    nextTrophies.push(`Campeão ${DIVISION_META[season.division].shortName} (${season.seasonYear})`);
+  }
+
+  const divWage = DIVISION_META[nextDivision].baseWeeklyWage;
+  const nextWage = outcome.relegated
+    ? Math.max(divWage, Math.round(player.weeklyWage * 0.85))
+    : Math.max(player.weeklyWage, divWage);
+  const titleBonus = outcome.champion ? divWage * 4 : outcome.promoted ? divWage * 2 : 0;
+
+  const nextSeason = createLeagueSeason(
+    nextRoster,
+    nextYear,
+    nextYear * 131 + nextRoster.length,
+    nextDivision,
+  );
+
+  // Garante existência do clube alvo
+  const clubExists = getClubById(nextClubId, ALL_CLUBS);
+  const safeClubId = clubExists ? nextClubId : nextRoster[0].id;
+
+  return {
+    player: {
+      ...player,
+      age: player.age + 1,
+      clubId: safeClubId,
+      energy: 100,
+      money: player.money + titleBonus,
+      weeklyWage: nextWage,
+      fame: Math.max(
+        1,
+        Math.min(
+          100,
+          player.fame + (outcome.champion ? 10 : outcome.promoted ? 6 : outcome.relegated ? -4 : 1),
+        ),
+      ),
+      happiness: Math.max(
+        20,
+        Math.min(
+          100,
+          player.happiness + (outcome.champion ? 12 : outcome.promoted ? 8 : outcome.relegated ? -8 : 2),
+        ),
+      ),
+      trophies: nextTrophies,
+      careerHistory: [...(player.careerHistory ?? []), historyEntry],
+      seasonStats: {
+        matchesPlayed: 0,
+        goals: 0,
+        assists: 0,
+        ratingSum: 0,
+        bestRating: 6.0,
+        wins: 0,
+        draws: 0,
+        losses: 0,
+      },
+    },
+    season: nextSeason,
+    week: career.week + 1,
+    trainedThisWeek: 0,
+    socialActionsThisWeek: 0,
+    activeDilemmaId: pickWeeklyDilemma(career.week + 1, nextYear, career.lastDilemmaId).id,
+    lastDilemmaId: career.lastDilemmaId,
+    lastDilemmaOutcome: null,
+    lastMatchSummary: null,
   };
 }

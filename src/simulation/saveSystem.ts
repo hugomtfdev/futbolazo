@@ -1,4 +1,4 @@
-import { getClubById, SERIES_D_CLUBS } from '@/data/brazilianLeague';
+import { ALL_CLUBS, getClubById, type LeagueDivision } from '@/data/brazilianLeague';
 import {
   computeOverall,
   normalizeCareerState,
@@ -25,6 +25,7 @@ export interface SaveSlotSummary {
   playerName?: string;
   clubName?: string;
   clubShortName?: string;
+  division?: LeagueDivision;
   seasonYear?: number;
   round?: number;
   overall?: number;
@@ -91,7 +92,7 @@ export function summarizeSaveSlot(
   if (!career) {
     return { slotId, empty: true };
   }
-  const club = getClubById(career.player.clubId, SERIES_D_CLUBS);
+  const club = getClubById(career.player.clubId, ALL_CLUBS);
   return {
     slotId,
     empty: false,
@@ -99,6 +100,7 @@ export function summarizeSaveSlot(
     playerName: career.player.name,
     clubName: club?.name ?? career.player.clubId,
     clubShortName: club?.shortName ?? '---',
+    division: career.season.division,
     seasonYear: career.season.seasonYear,
     round: career.season.currentRound,
     overall: computeOverall(career.player.skills),

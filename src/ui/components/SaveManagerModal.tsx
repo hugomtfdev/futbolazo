@@ -119,7 +119,7 @@ export function SaveManagerModal({
                           {slot.playerName} • {slot.clubName} ({slot.clubShortName})
                         </p>
                         <p className="text-[10px] font-bold text-[#475569]">
-                          {slot.seasonYear} • Rodada {slot.round} • OVR {slot.overall} •{' '}
+                          Série {slot.division ?? 'D'} {slot.seasonYear} • Rodada {slot.round} • OVR {slot.overall} •{' '}
                           {formatBrl(slot.money ?? 0)}
                         </p>
                       </div>

@@ -4,6 +4,20 @@ Registro cronológico das decisões, entregas e aprendizados da nossa dupla indi
 
 ---
 
+## [2026-12-11] — Sprint 5.1: Pirâmide Completa (Série D → C → B → A) & Transição de Temporada
+### Entregas Realizadas
+- **64 Clubes Brasileiros Fictícios (`src/data/brazilianLeague.ts`):**
+  - Adicionados 48 novos clubes nas Séries **C (`OVR 58–67`)**, **B (`OVR 68–77`)** e **A (`OVR 78–90`)**, totalizando `ALL_CLUBS` com 64 clubes únicos (IDs, siglas, uniformes, estádios, estilos táticos e 3 artilheiros cada) + `DIVISION_META` com salários-base por divisão (`R$ 450` → `R$ 1.100` → `R$ 2.800` → `R$ 6.500`).
+- **Acesso, Rebaixamento & Nova Temporada (`src/simulation/leagueEngine.ts`, `src/simulation/career.ts`, `src/store/gameStore.ts`):**
+  - `LeagueSeasonState` agora carrega `division: 'D' | 'C' | 'B' | 'A'` e `clubIds` dinâmicos (`getSeasonClubs`, `buildDivisionRosterWithClub`, `computeSeasonOutcome`).
+  - `startNextSeason` envelhece o atleta `+1 ano`, aplica promoção (G4) ou rebaixamento (Z4), registra troféus (`Campeão Série X`) e histórico de temporadas (`careerHistory`), reajusta salário pela nova divisão e gera o novo calendário de 30 rodadas.
+- **Integração IA & UI (`src/ui/App.tsx`, `src/simulation/newspaper.ts`, `src/simulation/saveSystem.ts`, `src/ui/components/SaveManagerModal.tsx`):**
+  - Partidas oficiais escalam a dificuldade real da IA conforme a divisão atual (`buildPresetProfile(season.division, style)`).
+  - Tabela destaca **G4** (verde) e **Z4** (vermelho) conforme a divisão; Hub exibe troféus, nome dinâmico da divisão e botão **"INICIAR 2027 (SÉRIE X)"** no fim da temporada.
+- **Validação (`tests/simulation/pyramid.test.ts`):** **27/27 suítes, 149/149 testes passando** e `tsc -b && vite build` limpo.
+
+---
+
 ## [2026-12-11] — Sprint 4.2–4.4: Dilemas Semanais, Jornal "Gazeta da Bola" & Save/Load em 3 Slots + JSON
 ### Entregas Realizadas
 - **Motor de Dilemas Semanais (`src/simulation/dilemmas.ts`, `src/simulation/career.ts`, `src/ui/App.tsx`):**

@@ -9,6 +9,7 @@ import {
   normalizeCareerState,
   purchaseStoreItem,
   resolveWeeklyDilemma,
+  startNextSeason,
   trainPlayerSkill,
   type CareerMatchOutcomeInput,
   type CareerState,
@@ -172,6 +173,7 @@ interface GameStoreState {
     choiceId: string,
   ) => { ok: boolean; outcomeText?: string; reason?: string };
   finishCareerMatch: (outcome: CareerMatchOutcomeInput) => void;
+  advanceNextSeason: () => void;
 }
 
 export const useGameStore = create<GameStoreState>((set, get) => {
@@ -197,7 +199,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
   };
 
   return {
-    version: '0.6.0',
+    version: '0.7.0',
     activeScreen: initialSlotEntry ? 'home' : 'create_player',
     activeSlotId: initialSlotId,
     career: initialSlotEntry?.career ?? null,
@@ -333,6 +335,13 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         return;
       }
       const updated = completeCareerMatch(current, outcome);
+      commitCareer(updated);
+      set({ activeScreen: 'home' });
+    },
+    advanceNextSeason: () => {
+      const current = get().career;
+      if (!current) return;
+      const updated = startNextSeason(current);
       commitCareer(updated);
       set({ activeScreen: 'home' });
     },
