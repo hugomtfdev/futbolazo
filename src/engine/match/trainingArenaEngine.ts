@@ -13,6 +13,7 @@ import {
   PLAYER_CONSTANTS,
   stepPlayer,
   type BallImpactPoint,
+  type PlayerSkillAttributes,
   type PlayerState,
   type ShotStyle,
 } from '@/engine/match/player';
@@ -26,10 +27,12 @@ import {
 } from '@/engine/ai/goalkeeper';
 import {
   renderArena,
+  type BallStyleId,
   type CameraState,
   type FloatingCallout,
   type Particle,
 } from '@/engine/renderer/arenaRenderer';
+import { type KitPalette } from '@/engine/renderer/characterSprites';
 import { SoundEngine } from '@/audio/soundEngine';
 import { type Vec2 } from '@/engine/physics/vector2';
 
@@ -49,6 +52,13 @@ export interface ArenaHudSnapshot {
   ballSpeedKmh: number;
   drill: TrainingDrill;
   muted: boolean;
+}
+
+export interface TrainingArenaConfig {
+  ballStyle?: BallStyleId;
+  playerSkills?: PlayerSkillAttributes;
+  homeKit?: KitPalette;
+  playerJerseyNumber?: number;
 }
 
 const FIXED_DT = 1 / 60;
@@ -110,10 +120,15 @@ export class TrainingArenaEngine {
   private curveSetting = 0;
   private shotStyle: ShotStyle = 'normal';
   private ballImpact: BallImpactPoint = { x: 0, y: 0.25 };
+  private ballStyle: BallStyleId = 'classic_br';
+  private playerSkills?: PlayerSkillAttributes;
+  private homeKit?: KitPalette;
+  private playerJerseyNumber?: number;
 
   constructor(
     canvas: HTMLCanvasElement,
     onHudUpdate: (snapshot: ArenaHudSnapshot) => void,
+    config?: TrainingArenaConfig,
   ) {
     this.canvas = canvas;
     const context = canvas.getContext('2d');
@@ -122,6 +137,10 @@ export class TrainingArenaEngine {
     }
     this.ctx = context;
     this.onHudUpdate = onHudUpdate;
+    this.ballStyle = config?.ballStyle ?? 'classic_br';
+    this.playerSkills = config?.playerSkills;
+    this.homeKit = config?.homeKit;
+    this.playerJerseyNumber = config?.playerJerseyNumber;
 
     this.setupDrill('freeplay');
   }
@@ -207,13 +226,19 @@ export class TrainingArenaEngine {
   }
 
   public cycleShotStyle(): void {
-    const order: ShotStyle[] = ['normal', 'low', 'chip'];
+    const order: ShotStyle[] = ['normal', 'finesse', 'low', 'chip'];
     const idx = order.indexOf(this.shotStyle);
     this.shotStyle = order[(idx + 1) % order.length];
     this.emitHud();
   }
 
   private getEffectiveShotStyle(): ShotStyle {
+    if (this.keys.has('KeyQ')) {
+      return 'finesse';
+    }
+    if (this.keys.has('KeyE')) {
+      return 'chip';
+    }
     if (this.keys.has('ControlLeft') || this.keys.has('ControlRight')) {
       return 'low';
     }
@@ -259,6 +284,13 @@ export class TrainingArenaEngine {
       this.camera.x = PITCH.centerX;
       this.camera.y = 10;
     }
+
+    if (this.playerSkills) {
+      this.player.skills = { ...this.playerSkills };
+    }
+    if (this.playerJerseyNumber !== undefined) {
+      this.player.jerseyNumber = this.playerJerseyNumber;
+    }
   }
 
   private loop = (timestamp: number): void => {
@@ -278,13 +310,6 @@ export class TrainingArenaEngine {
   private fixedUpdate(dt: number): void {
     this.elapsedTime += dt;
 
-    if (this.keys.has('KeyQ')) {
-      this.curveSetting = Math.max(-1, this.curveSetting - 1.35 * dt);
-    }
-    if (this.keys.has('KeyE')) {
-      this.curveSetting = Math.min(1, this.curveSetting + 1.35 * dt);
-    }
-
     this.updateAimWorld();
 
     const moveX =
@@ -295,6 +320,7 @@ export class TrainingArenaEngine {
       (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0);
 
     const gkHasBall = this.goalkeeper.hasBall;
+    const isSetPieceDrill = this.drill === 'freekick' || this.drill === 'penalty';
 
     const playerResult = stepPlayer(
       this.player,
@@ -313,11 +339,8 @@ export class TrainingArenaEngine {
         knockOn: this.pendingKnockOn,
         skillCut: this.pendingSkillCut,
         shotStyle: this.getEffectiveShotStyle(),
-        ballImpact:
-          this.drill === 'freekick' || this.drill === 'penalty'
-            ? this.ballImpact
-            : null,
-        curveSetting: this.curveSetting,
+        ballImpact: isSetPieceDrill ? this.ballImpact : null,
+        curveSetting: isSetPieceDrill ? this.curveSetting : 0,
       },
       dt,
       gkHasBall,
@@ -569,12 +592,17 @@ export class TrainingArenaEngine {
     const viewH = this.canvas.clientHeight;
     renderArena(this.ctx, viewW, viewH, {
       ball: this.ball,
+      ballStyle: this.ballStyle,
+      homeKit: this.homeKit,
       player: this.player,
       goalkeeper: this.goalkeeper,
       wall: this.wall,
       camera: this.camera,
       aimWorld: this.aimWorld,
-      curveSetting: this.curveSetting,
+      curveSetting:
+        this.drill === 'freekick' || this.drill === 'penalty'
+          ? this.curveSetting
+          : 0,
       shotStyle: this.getEffectiveShotStyle(),
       netRippleTop: this.netRippleTop,
       netRippleBottom: this.netRippleBottom,

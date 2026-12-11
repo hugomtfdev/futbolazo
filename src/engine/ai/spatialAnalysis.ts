@@ -254,8 +254,8 @@ export function computePhysicalGroundPassSpeed(
   const k = BALL_CONSTANTS.GROUND_DRAG;
   const safeDist = Math.max(1.5, dist);
   const rawV0 = (desiredArrivalSpeed + k * safeDist) * powerScale;
-  // Unificação de potência: passe rasgado/longo usa até a força real da perna (33 m/s)!
-  const speed = clamp(rawV0, 15.5, 33.0);
+  // Calibrado para GROUND_DRAG = 0.78: passes rolam naturais sem sair feitos foguetes
+  const speed = clamp(rawV0, 10.5, 23.5);
   const vEnd = Math.max(1.5, speed - k * safeDist);
   const travelTime =
     speed > vEnd + 0.05 ? Math.log(speed / vEnd) / k : safeDist / Math.max(6, speed);
@@ -290,7 +290,7 @@ export function computePhysicalAerialPass(
 
   // Distância com arrasto exponencial no ar: d = v0 * (1 - e^(-k*T)) / k
   const dragIntegral = (1 - Math.exp(-kAir * flightTime)) / kAir;
-  const speed = clamp((safeDist / Math.max(0.35, dragIntegral)) * powerScale, 15.5, 33.0);
+  const speed = clamp((safeDist / Math.max(0.35, dragIntegral)) * powerScale, 12.0, 24.5);
 
   return {
     speed,

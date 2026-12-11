@@ -4,6 +4,21 @@ Registro cronológico das decisões, entregas e aprendizados da nossa dupla indi
 
 ---
 
+## [2026-12-11] — Refinamento de Gameplay: Física Orgânica da Bola, Bola 2.5D Personalizável, Chute Colocado FIFA/PES & Barra Ágil
+### Entregas Realizadas
+- **Física Orgânica de Rolamento & Passes Naturais (`src/engine/physics/ball.ts`, `src/engine/match/player.ts`, `src/engine/ai/spatialAnalysis.ts`):**
+  - Reduzido `GROUND_DRAG` de `1.55` → **`0.78`** e adicionada resistência linear suave de rolamento (`GROUND_ROLL_FRICTION = 0.55 m/s²` abaixo de `6 m/s`, `STOP_SPEED_THRESHOLD = 0.06`), eliminando a sensação de "disco de hóquei" que parava bruscamente na grama.
+  - Recalibradas as velocidades de passes do usuário (`11.5–23.5 m/s`) e da IA (`10.5–23.5 m/s` rasteiro, `12.0–24.5 m/s` aéreo), deixando a bola viajar em ritmo futebolístico natural e dominável.
+- **Visual 2.5D da Bola & Personalização (`src/engine/renderer/arenaRenderer.ts`, `src/store/gameStore.ts`, `src/ui/App.tsx`):**
+  - `drawBall` reescrito com tamanho ideal (`baseRadius = 0.36`), sombreamento radial esférico 3D, pentágonos rolando na direção real da velocidade e **4 estilos personalizáveis** (*Clássica BR*, *Neon Pro*, *Copa Ouro*, *Retrô Laranja*) selecionáveis no Hub e persistidos em `localStorage`.
+- **Chute Colocado FIFA/PES, Barra Ágil & Atributos em Campo (`src/engine/match/player.ts`, `src/engine/match/matchEngine.ts`, `src/ui/screens/QuickMatchScreen.tsx`):**
+  - Removido o controle manual de curva estilo "sinuca" (`Q`/`E`/Scroll + bolinha vermelha) do HUD em bola rolando — mantendo o `BallImpactPicker` intacto em **Faltas e Pênaltis**.
+  - Novo controle em bola rolando: **Clique Esq.** (Chute Normal), **`Q` + Clique Esq.** (**Chute Colocado** com curva automática para o 2º pau escalada pelo atributo `Categoria/Curva`) e **`E` + Clique Esq.** (**Cavadinha**).
+  - Barra de força ~2× mais responsiva (`MAX_CHARGE_TIME: 0.95s → 0.48s`, `MAX_PASS_CHARGE_TIME: 0.65s → 0.38s`) e atributos reais da carreira (`pace`, `curve`, `passing`, `shooting`, `dribbling`) conectados à física em campo.
+- **Validação (`tests/match/gameplayPolish.test.ts`, `tests/match/ai3M4.test.ts`):** **25/25 suítes, 138/138 testes passando**, `tsc -b && vite build` limpo e `npm run sim:ai -- --matches=10 --seed=1000` com **zero alertas** (`88/100`, `1.7` gols/jogo, `67.4%` Save Rate, `1.60s` posse média, **`0s` parada/jogo**).
+
+---
+
 ## [2026-12-11] — Sprint 3.2–3.4: Criação de Atleta, Hub Semanal, Treino & Partidas Oficiais da Carreira
 ### Entregas Realizadas
 - **Modelo Puro de Carreira & Persistência (`src/simulation/career.ts`, `src/store/gameStore.ts`):**

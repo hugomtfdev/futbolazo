@@ -9,6 +9,7 @@ import {
   buildClubKitPalette,
   type MatchEngineConfig,
 } from '@/engine/match/matchEngine';
+import { BALL_STYLES } from '@/engine/renderer/arenaRenderer';
 import {
   computeAverageRating,
   computeMarketValue,
@@ -62,7 +63,9 @@ export function App() {
     version,
     activeScreen,
     career,
+    ballStyle,
     setActiveScreen,
+    setBallStyle,
     startNewCareer,
     resetCareer,
     trainSkill,
@@ -127,13 +130,42 @@ export function App() {
       awayAiProfile: buildPresetProfile('D', opponentClub.tacticalStyle),
       playerJerseyNumber: career.player.appearance.jerseyNumber,
       initialPlayerStamina: career.player.energy,
+      playerSkills: {
+        pace: career.player.skills.pace,
+        curve: career.player.skills.curve,
+        passing: career.player.skills.passing,
+        shooting: career.player.skills.shooting,
+        dribbling: career.player.skills.dribbling,
+      },
+      ballStyle,
     };
-  }, [career, nextFixture, userClub, opponentClub]);
+  }, [career, nextFixture, userClub, opponentClub, ballStyle]);
+
+  const arenaConfig = useMemo(
+    () => ({
+      ballStyle,
+      homeKit: career
+        ? buildClubKitPalette(userClub, career.player.appearance)
+        : undefined,
+      playerJerseyNumber: career?.player.appearance.jerseyNumber,
+      playerSkills: career
+        ? {
+            pace: career.player.skills.pace,
+            curve: career.player.skills.curve,
+            passing: career.player.skills.passing,
+            shooting: career.player.skills.shooting,
+            dribbling: career.player.skills.dribbling,
+          }
+        : undefined,
+    }),
+    [ballStyle, career, userClub],
+  );
 
   if (activeScreen === 'sprint1_arena') {
     return (
       <TrainingArenaScreen
         onExit={() => setActiveScreen(career ? 'home' : 'create_player')}
+        config={arenaConfig}
       />
     );
   }
@@ -142,6 +174,7 @@ export function App() {
     return (
       <QuickMatchScreen
         onExit={() => setActiveScreen(career ? 'home' : 'create_player')}
+        matchConfig={{ ballStyle }}
       />
     );
   }
@@ -445,7 +478,7 @@ export function App() {
             </div>
           )}
 
-          {/* 4 Barras de Status Reais */}
+          {/* 4 Barras de Status Reais + Personalização da Bola */}
           <div className="grid gap-2 sm:grid-cols-2">
             {[
               { label: 'Felicidade', pct: player.happiness },
@@ -467,6 +500,34 @@ export function App() {
                 </div>
               </div>
             ))}
+          </div>
+
+          <div className="nss-silver-bar flex flex-wrap items-center justify-between gap-2 rounded px-2.5 py-1.5">
+            <span className="text-[11px] font-extrabold text-[#1f2937]">
+              Personalizar Bola em Campo:
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {BALL_STYLES.map((style) => (
+                <button
+                  key={style.id}
+                  type="button"
+                  onClick={() => setBallStyle(style.id)}
+                  className={`flex items-center gap-1.5 rounded border px-2 py-0.5 text-[11px] font-extrabold transition ${
+                    ballStyle === style.id
+                      ? 'border-[#15803d] bg-[#32f028]/35 text-[#082406]'
+                      : 'border-[#94a3b8] bg-white/85 text-[#334155] hover:bg-white'
+                  }`}
+                >
+                  <span
+                    className="inline-block h-3 w-3 rounded-full border border-black/40"
+                    style={{
+                      background: `radial-gradient(circle at 30% 30%, ${style.baseLight}, ${style.baseDark})`,
+                    }}
+                  />
+                  {style.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       )}

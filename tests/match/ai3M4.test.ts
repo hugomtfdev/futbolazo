@@ -21,15 +21,16 @@ import { createPassRequestState } from '@/engine/ai/teammateAi';
 import { MatchAiCoordinator } from '@/engine/ai/teamAi3';
 
 describe('M4 — IA 3.0 dos 21 Jogadores (TTI, Space Map, Diretor Tático & Utility AI)', () => {
-  it('calcula força física de passe compensando arrasto na grama até a potência real da perna (33 m/s)', () => {
+  it('calcula força física de passe compensando arrasto na grama em velocidades futebolísticas naturais', () => {
     const shortPass = computePhysicalGroundPassSpeed(8, 6.4);
     const mediumPass = computePhysicalGroundPassSpeed(16, 7.2);
     const longDrivenPass = computePhysicalGroundPassSpeed(26, 7.8);
 
-    expect(shortPass.speed).toBeGreaterThanOrEqual(16);
-    expect(mediumPass.speed).toBeGreaterThan(shortPass.speed + 6);
-    expect(longDrivenPass.speed).toBeGreaterThanOrEqual(30);
-    expect(longDrivenPass.speed).toBeLessThanOrEqual(33);
+    expect(shortPass.speed).toBeGreaterThanOrEqual(11);
+    expect(shortPass.speed).toBeLessThanOrEqual(16);
+    expect(mediumPass.speed).toBeGreaterThan(shortPass.speed + 4);
+    expect(longDrivenPass.speed).toBeGreaterThanOrEqual(22);
+    expect(longDrivenPass.speed).toBeLessThanOrEqual(24);
   });
 
   it('prevê trajetória 2.5D com ponto de queda (landingPoint) e resolve TTI de interceptação', () => {

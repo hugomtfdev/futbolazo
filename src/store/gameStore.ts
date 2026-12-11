@@ -11,6 +11,8 @@ import {
   type SkillKey,
 } from '@/simulation/career';
 
+import { type BallStyleId } from '@/engine/renderer/arenaRenderer';
+
 export type ScreenId =
   | 'home'
   | 'create_player'
@@ -19,6 +21,20 @@ export type ScreenId =
   | 'career_match';
 
 const CAREER_STORAGE_KEY = 'futbolazo_career_v1';
+const BALL_STYLE_STORAGE_KEY = 'futbolazo_ball_style_v1';
+
+function loadSavedBallStyle(): BallStyleId {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return 'classic_br';
+    const raw = window.localStorage.getItem(BALL_STYLE_STORAGE_KEY);
+    if (raw === 'classic_br' || raw === 'neon_pro' || raw === 'copa_gold' || raw === 'retro_orange') {
+      return raw;
+    }
+    return 'classic_br';
+  } catch {
+    return 'classic_br';
+  }
+}
 
 function loadSavedCareer(): CareerState | null {
   try {
@@ -50,7 +66,9 @@ interface GameStoreState {
   version: string;
   activeScreen: ScreenId;
   career: CareerState | null;
+  ballStyle: BallStyleId;
   setActiveScreen: (screen: ScreenId) => void;
+  setBallStyle: (style: BallStyleId) => void;
   startNewCareer: (input: {
     name: string;
     position: PlayerPosition;
@@ -73,7 +91,18 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   version: '0.5.0',
   activeScreen: initialCareer ? 'home' : 'create_player',
   career: initialCareer,
+  ballStyle: loadSavedBallStyle(),
   setActiveScreen: (screen) => set({ activeScreen: screen }),
+  setBallStyle: (style) => {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(BALL_STYLE_STORAGE_KEY, style);
+      }
+    } catch {
+      // ignore
+    }
+    set({ ballStyle: style });
+  },
   startNewCareer: (input) => {
     const career = createCareer({
       ...input,

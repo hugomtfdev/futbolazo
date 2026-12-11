@@ -89,8 +89,60 @@ export interface ActiveSetPieceVisual {
   isDirectFreeKick?: boolean;
 }
 
+export type BallStyleId = 'classic_br' | 'neon_pro' | 'copa_gold' | 'retro_orange';
+
+export interface BallStyleSpec {
+  id: BallStyleId;
+  label: string;
+  baseLight: string;
+  baseMid: string;
+  baseDark: string;
+  panelColor: string;
+  accentColor: string;
+}
+
+export const BALL_STYLES: readonly BallStyleSpec[] = [
+  {
+    id: 'classic_br',
+    label: 'Clássica BR',
+    baseLight: '#ffffff',
+    baseMid: '#f1f5f9',
+    baseDark: '#cbd5e1',
+    panelColor: '#1e293b',
+    accentColor: '#16a34a',
+  },
+  {
+    id: 'neon_pro',
+    label: 'Neon Pro',
+    baseLight: '#ffffff',
+    baseMid: '#ecfeff',
+    baseDark: '#a5f3fc',
+    panelColor: '#0f172a',
+    accentColor: '#22c55e',
+  },
+  {
+    id: 'copa_gold',
+    label: 'Copa Ouro',
+    baseLight: '#fffbeb',
+    baseMid: '#fef3c7',
+    baseDark: '#d97706',
+    panelColor: '#1e3a8a',
+    accentColor: '#f59e0b',
+  },
+  {
+    id: 'retro_orange',
+    label: 'Retrô Laranja',
+    baseLight: '#ffedd5',
+    baseMid: '#fb923c',
+    baseDark: '#c2410c',
+    panelColor: '#ffffff',
+    accentColor: '#7c2d12',
+  },
+];
+
 export interface ArenaRenderState {
   ball: BallState;
+  ballStyle?: BallStyleId;
   player: PlayerState;
   goalkeeper: GoalkeeperState;
   homeGoalkeeper?: GoalkeeperState;
@@ -241,7 +293,7 @@ export function renderArena(
       sortY: state.ball.y + 0.12,
       draw: () => {
         drawBallTrail(ctx, state.ball);
-        drawBall(ctx, state.ball);
+        drawBall(ctx, state.ball, state.ballStyle);
       },
     });
   }
@@ -269,7 +321,7 @@ export function renderArena(
   // Se a bola passou por cima do travessão/teto do gol, renderiza acima da rede
   if (ballOverGoalRoof) {
     drawBallTrail(ctx, state.ball);
-    drawBall(ctx, state.ball);
+    drawBall(ctx, state.ball, state.ballStyle);
   }
 
   // 10. Partículas sutis
@@ -1011,22 +1063,28 @@ function drawBallTrail(ctx: CanvasRenderingContext2D, ball: BallState): void {
   ctx.restore();
 }
 
-function drawBall(ctx: CanvasRenderingContext2D, ball: BallState): void {
-  const baseRadius = 0.3;
-  const heightScale = 1 + Math.min(0.45, ball.z * 0.1);
+function drawBall(
+  ctx: CanvasRenderingContext2D,
+  ball: BallState,
+  ballStyleId: BallStyleId = 'classic_br',
+): void {
+  const style =
+    BALL_STYLES.find((s) => s.id === ballStyleId) ?? BALL_STYLES[0];
+  const baseRadius = 0.36;
+  const heightScale = 1 + Math.min(0.42, ball.z * 0.095);
   const drawRadius = baseRadius * heightScale;
   const liftY = ball.z * PROJECTION_25D.Z_LIFT;
 
   ctx.save();
   // Sombra no gramado alinhada à mesma direção solar dos gols 2.5D
   const shadowScale = Math.max(0.45, 1 - ball.z * 0.08);
-  const shadowAlpha = Math.max(0.14, 0.36 - ball.z * 0.04);
+  const shadowAlpha = Math.max(0.14, 0.38 - ball.z * 0.04);
   ctx.fillStyle = `rgba(10, 22, 6, ${shadowAlpha})`;
   ctx.beginPath();
   ctx.ellipse(
-    ball.x + 0.12 + ball.z * PROJECTION_25D.SUN_DX * 0.35,
-    ball.y + 0.1 + ball.z * PROJECTION_25D.SUN_DY * 0.35,
-    baseRadius * shadowScale * 1.1,
+    ball.x + 0.14 + ball.z * PROJECTION_25D.SUN_DX * 0.35,
+    ball.y + 0.11 + ball.z * PROJECTION_25D.SUN_DY * 0.35,
+    baseRadius * shadowScale * 1.12,
     baseRadius * shadowScale * 0.78,
     0,
     0,
@@ -1034,23 +1092,70 @@ function drawBall(ctx: CanvasRenderingContext2D, ball: BallState): void {
   );
   ctx.fill();
 
-  // Bola clássica branca com gomos pretos girando
-  ctx.translate(ball.x, ball.y - liftY);
-  ctx.rotate(ball.rotation);
+  const cx = ball.x;
+  const cy = ball.y - liftY;
+  ctx.translate(cx, cy);
 
-  ctx.fillStyle = '#f8fafc';
+  // Recorte circular para o volume 3D e gomos rolantes
+  ctx.save();
   ctx.beginPath();
   ctx.arc(0, 0, drawRadius, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.clip();
 
-  ctx.fillStyle = '#1e293b';
-  ctx.beginPath();
-  ctx.arc(drawRadius * 0.34, -drawRadius * 0.1, drawRadius * 0.28, 0, Math.PI * 2);
-  ctx.arc(-drawRadius * 0.32, drawRadius * 0.25, drawRadius * 0.22, 0, Math.PI * 2);
-  ctx.fill();
+  // Gradiente radial 3D simulando esfera iluminada de cima-esquerda
+  const grad = ctx.createRadialGradient(
+    -drawRadius * 0.32,
+    -drawRadius * 0.35,
+    drawRadius * 0.12,
+    0,
+    0,
+    drawRadius * 1.05,
+  );
+  grad.addColorStop(0, style.baseLight);
+  grad.addColorStop(0.68, style.baseMid);
+  grad.addColorStop(1, style.baseDark);
+  ctx.fillStyle = grad;
+  ctx.fillRect(-drawRadius, -drawRadius, drawRadius * 2, drawRadius * 2);
 
-  ctx.strokeStyle = '#0f172a';
-  ctx.lineWidth = 0.06;
+  // Rolamento realista dos gomos na direção do movimento
+  const moveAngle =
+    Math.hypot(ball.vx, ball.vy) > 0.25 ? Math.atan2(ball.vy, ball.vx) : 0;
+  ctx.rotate(moveAngle);
+  const rollOffset = ((ball.rotation % (Math.PI * 2)) / (Math.PI * 2)) * drawRadius * 1.4 - drawRadius * 0.7;
+
+  // Pentágono central + 2 gomos laterais com detalhe colorido
+  const drawPentagon = (px: number, py: number, r: number, color: string) => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    for (let i = 0; i < 5; i++) {
+      const a = (i * Math.PI * 2) / 5 - Math.PI / 2;
+      const vx = px + Math.cos(a) * r;
+      const vy = py + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(vx, vy);
+      else ctx.lineTo(vx, vy);
+    }
+    ctx.closePath();
+    ctx.fill();
+  };
+
+  drawPentagon(rollOffset, 0, drawRadius * 0.34, style.panelColor);
+  drawPentagon(rollOffset - drawRadius * 1.02, drawRadius * 0.56, drawRadius * 0.28, style.panelColor);
+  drawPentagon(rollOffset + drawRadius * 1.02, -drawRadius * 0.56, drawRadius * 0.28, style.panelColor);
+  drawPentagon(rollOffset - drawRadius * 0.22, -drawRadius * 0.88, drawRadius * 0.24, style.accentColor);
+  drawPentagon(rollOffset + drawRadius * 0.22, drawRadius * 0.88, drawRadius * 0.24, style.accentColor);
+
+  // Sombra sutil inferior para dar peso esférico
+  const rimShade = ctx.createLinearGradient(-drawRadius, -drawRadius, drawRadius, drawRadius);
+  rimShade.addColorStop(0, 'rgba(255,255,255,0.22)');
+  rimShade.addColorStop(0.55, 'rgba(0,0,0,0)');
+  rimShade.addColorStop(1, 'rgba(15,23,42,0.26)');
+  ctx.fillStyle = rimShade;
+  ctx.fillRect(-drawRadius, -drawRadius, drawRadius * 2, drawRadius * 2);
+  ctx.restore();
+
+  // Contorno fino nítido para leitura no gramado HD
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.82)';
+  ctx.lineWidth = 0.055;
   ctx.beginPath();
   ctx.arc(0, 0, drawRadius, 0, Math.PI * 2);
   ctx.stroke();

@@ -41,16 +41,17 @@ export const BALL_CONSTANTS = {
   RADIUS: 0.24,
   SUBSTEPS: 4,
   GRAVITY: 14.5,
-  BOUNCE_RESTITUTION: 0.58,
-  GROUND_DRAG: 1.55,
-  AIR_DRAG: 0.34,
-  MAGNUS_STRENGTH: 0.62,
+  BOUNCE_RESTITUTION: 0.6,
+  GROUND_DRAG: 0.78,
+  GROUND_ROLL_FRICTION: 0.55,
+  AIR_DRAG: 0.3,
+  MAGNUS_STRENGTH: 0.68,
   TOPSPIN_GRAVITY: 0.24,
   SPIN_DECAY_AIR: 0.45,
-  SPIN_DECAY_GROUND: 2.4,
+  SPIN_DECAY_GROUND: 2.1,
   TOPSPIN_DECAY_AIR: 0.38,
-  TOPSPIN_DECAY_GROUND: 3.1,
-  STOP_SPEED_THRESHOLD: 0.12,
+  TOPSPIN_DECAY_GROUND: 2.8,
+  STOP_SPEED_THRESHOLD: 0.06,
   MAX_TRAIL_POINTS: 24,
 };
 
@@ -321,12 +322,22 @@ function stepBallPhysicsSubstep(ball: BallState, dt: number, events: BallEvent[]
     }
   }
 
-  // 4. Arrasto (grama vs ar) e decaimento dos spins
+  // 4. Arrasto (grama vs ar), resistência suave de rolamento e decaimento dos spins
   const isAirborne = ball.z > 0.02;
   const drag = isAirborne ? BALL_CONSTANTS.AIR_DRAG : BALL_CONSTANTS.GROUND_DRAG;
   const dragFactor = Math.exp(-drag * dt);
   ball.vx *= dragFactor;
   ball.vy *= dragFactor;
+
+  if (!isAirborne) {
+    const rollSpeed = Math.hypot(ball.vx, ball.vy);
+    if (rollSpeed > 0 && rollSpeed < 6.0) {
+      const reduced = Math.max(0, rollSpeed - BALL_CONSTANTS.GROUND_ROLL_FRICTION * dt);
+      const scale = reduced / rollSpeed;
+      ball.vx *= scale;
+      ball.vy *= scale;
+    }
+  }
 
   const spinDecay = isAirborne
     ? BALL_CONSTANTS.SPIN_DECAY_AIR

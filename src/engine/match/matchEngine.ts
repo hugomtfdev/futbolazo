@@ -2,6 +2,7 @@ import { PITCH } from '@/engine/match/pitch';
 import {
   PLAYER_CONSTANTS,
   type BallImpactPoint,
+  type PlayerSkillAttributes,
   type ShotStyle,
 } from '@/engine/match/player';
 import {
@@ -25,6 +26,7 @@ import { type TacticalDebugSnapshot } from '@/engine/ai/tacticalDebug';
 import { type KitPalette } from '@/engine/renderer/characterSprites';
 import {
   renderArena,
+  type BallStyleId,
   type CameraState,
   type FloatingCallout,
   type Particle,
@@ -47,6 +49,8 @@ export interface MatchEngineConfig {
   awayAiProfile?: AiTuningProfile;
   playerJerseyNumber?: number;
   initialPlayerStamina?: number;
+  playerSkills?: PlayerSkillAttributes;
+  ballStyle?: BallStyleId;
 }
 
 /** Constrói uma KitPalette compatível com a máscara RGB 3D->2D a partir das cores do clube. */
@@ -134,6 +138,8 @@ export class MatchEngine {
   private awayKit?: KitPalette;
   private playerJerseyNumber?: number;
   private initialPlayerStamina?: number;
+  private playerSkills?: PlayerSkillAttributes;
+  private ballStyle: BallStyleId = 'classic_br';
 
   private rafId: number | null = null;
   private lastTimestamp = 0;
@@ -201,6 +207,8 @@ export class MatchEngine {
     this.awayKit = config?.awayKit;
     this.playerJerseyNumber = config?.playerJerseyNumber;
     this.initialPlayerStamina = config?.initialPlayerStamina;
+    this.playerSkills = config?.playerSkills;
+    this.ballStyle = config?.ballStyle ?? 'classic_br';
     this.sim = new MatchSimulation({
       mode: 'human',
       homeAiProfile: config?.homeAiProfile,
@@ -248,6 +256,9 @@ export class MatchEngine {
     }
     if (this.initialPlayerStamina !== undefined) {
       this.sim.player.stamina = Math.max(40, Math.min(100, this.initialPlayerStamina));
+    }
+    if (this.playerSkills) {
+      this.sim.player.skills = { ...this.playerSkills };
     }
     this.particles = [];
     this.netRippleTop = 0;
@@ -319,13 +330,19 @@ export class MatchEngine {
   }
 
   public cycleShotStyle(): void {
-    const order: ShotStyle[] = ['normal', 'low', 'chip'];
+    const order: ShotStyle[] = ['normal', 'finesse', 'low', 'chip'];
     const idx = order.indexOf(this.shotStyle);
     this.shotStyle = order[(idx + 1) % order.length];
     this.emitHud();
   }
 
   private getEffectiveShotStyle(): ShotStyle {
+    if (this.keys.has('KeyQ')) {
+      return 'finesse';
+    }
+    if (this.keys.has('KeyE')) {
+      return 'chip';
+    }
     if (this.keys.has('ControlLeft') || this.keys.has('ControlRight')) {
       return 'low';
     }
@@ -378,13 +395,6 @@ export class MatchEngine {
   };
 
   private fixedUpdate(dt: number): void {
-    if (this.keys.has('KeyQ')) {
-      this.curveSetting = Math.max(-1, this.curveSetting - 1.35 * dt);
-    }
-    if (this.keys.has('KeyE')) {
-      this.curveSetting = Math.min(1, this.curveSetting + 1.35 * dt);
-    }
-
     this.updateAimWorld();
 
     const moveX =
@@ -393,6 +403,11 @@ export class MatchEngine {
     const moveY =
       (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0) -
       (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0);
+
+    const isUserSetPiece =
+      this.sim.activeSetPiece?.userIsTaker &&
+      (this.sim.activeSetPiece.kind === 'free_kick' ||
+        this.sim.activeSetPiece.kind === 'penalty');
 
     const events = this.sim.step(dt, {
       moveX,
@@ -410,13 +425,8 @@ export class MatchEngine {
       tackleLunge: this.pendingUserTackle,
       slideTackle: this.pendingUserSlideTackle,
       shotStyle: this.getEffectiveShotStyle(),
-      curveSetting: this.curveSetting,
-      ballImpact:
-        this.sim.activeSetPiece?.userIsTaker &&
-        (this.sim.activeSetPiece.kind === 'free_kick' ||
-          this.sim.activeSetPiece.kind === 'penalty')
-          ? this.ballImpact
-          : null,
+      curveSetting: isUserSetPiece ? this.curveSetting : 0,
+      ballImpact: isUserSetPiece ? this.ballImpact : null,
       earlySetPieceRequest: this.pendingEarlySetPiece,
     });
 
@@ -787,6 +797,7 @@ export class MatchEngine {
     const sp = this.sim.activeSetPiece;
     renderArena(this.ctx, viewW, viewH, {
       ball: this.sim.ball,
+      ballStyle: this.ballStyle,
       player: this.sim.player,
       goalkeeper: this.sim.awayGoalkeeper,
       homeGoalkeeper: this.sim.homeGoalkeeper,

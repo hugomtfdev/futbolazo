@@ -104,16 +104,41 @@ describe('Polimento de Gameplay — Carrinhos IA, Faltas (BallImpact), Goleiro A
     };
 
     const firmPass = buildPassParams(player, { x: 34, y: 52 }, 0, 0.85, shortAssist);
-    expect(firmPass.speed).toBeGreaterThan(26);
+    expect(firmPass.speed).toBeGreaterThan(18);
+    expect(firmPass.speed).toBeLessThanOrEqual(25);
     expect(firmPass.loft).toBeGreaterThan(1.5); // carga alta eleva naturalmente
 
     const lowQuickPass = buildPassParams(player, { x: 34, y: 52 }, 0, 0.25, shortAssist);
-    expect(lowQuickPass.speed).toBeGreaterThan(20);
+    expect(lowQuickPass.speed).toBeGreaterThan(12);
+    expect(lowQuickPass.speed).toBeLessThan(20);
     expect(lowQuickPass.loft).toBeLessThan(0.5);
 
     const lobPass = buildLobPassParams(player, { x: 52, y: 35 }, 0, null);
-    expect(lobPass.speed).toBeGreaterThan(24);
+    expect(lobPass.speed).toBeGreaterThan(17);
+    expect(lobPass.speed).toBeLessThanOrEqual(24);
     expect(lobPass.loft).toBeGreaterThan(6.5);
+  });
+
+  it('chute colocado (finesse) estilo FIFA/PES gera curva automática escalada pelo atributo Categoria e força por Chute', () => {
+    const rookie = createPlayer(24, 24); // lado esquerdo atacando Norte
+    rookie.skills = { pace: 50, curve: 45, passing: 50, shooting: 48, dribbling: 50 };
+
+    const star = createPlayer(24, 24);
+    star.skills = { pace: 85, curve: 92, passing: 85, shooting: 92, dribbling: 88 };
+
+    const aim = { x: PITCH.centerX + 2.5, y: 0 };
+    const rookieFinesse = buildShotParams(rookie, aim, 0.7, 0, 'finesse');
+    const starFinesse = buildShotParams(star, aim, 0.7, 0, 'finesse');
+
+    // Da esquerda, curva automática é positiva (fecha para a direita no 2º pau) e cresce com atributo Curva
+    expect(rookieFinesse.spin).toBeGreaterThan(0.15);
+    expect(starFinesse.spin).toBeGreaterThan(rookieFinesse.spin * 1.6);
+    expect(starFinesse.speed).toBeGreaterThan(rookieFinesse.speed);
+
+    // Da direita, curva automática inverte para negativa (fecha para a esquerda)
+    const fromRight = createPlayer(44, 24);
+    const rightFinesse = buildShotParams(fromRight, { x: PITCH.centerX - 2.5, y: 0 }, 0.7, 0, 'finesse');
+    expect(rightFinesse.spin).toBeLessThan(-0.2);
   });
 
   it('bots defensores da IA disparam carrinhos deslizantes (tackle_slide) quando fecham no portador', () => {

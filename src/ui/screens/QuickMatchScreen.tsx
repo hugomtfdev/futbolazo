@@ -135,14 +135,6 @@ export function QuickMatchScreen({
     };
   }, [matchConfig]);
 
-  const curvePercent = Math.round(hud.curveSetting * 100);
-  const curveLabel =
-    Math.abs(curvePercent) < 5
-      ? 'Reta'
-      : curvePercent > 0
-        ? `Dir +${curvePercent}%`
-        : `Esq ${curvePercent}%`;
-
   const minuteFormatted = `${String(hud.displayMinute).padStart(2, '0')}'`;
   const verdict = getRatingVerdict(hud.stats.rating);
   const ratingColors = getRatingColors(verdict.tier);
@@ -677,37 +669,21 @@ export function QuickMatchScreen({
         </div>
       )}
 
-      {/* Rodapé: Controle de Efeito/Curva + Fôlego + Velocidade da Bola + Guia Discreto */}
+      {/* Rodapé limpo estilo FIFA/PES: Finalização + Fôlego + Velocidade da Bola + Guia Discreto */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-2 p-3">
         <div className="pointer-events-auto nss-silver-bar flex items-center gap-3 rounded-md px-3 py-2 text-[#1f2937] shadow-lg">
-          <button
-            type="button"
-            onClick={() => engineRef.current?.resetCurve()}
-            title="Clique ou pressione C para zerar a curva"
-            className="relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-[#475569] bg-gradient-to-br from-white via-slate-100 to-slate-300 shadow-inner"
-          >
-            <span className="h-3.5 w-3.5 rounded-full border border-slate-400/70" />
-            <span
-              className="absolute h-2.5 w-2.5 rounded-full border border-white bg-[#dc2626] shadow transition-transform duration-75"
-              style={{
-                transform: `translate(${-hud.curveSetting * 10}px, ${
-                  hud.shotStyle === 'chip' ? 7 : hud.shotStyle === 'low' ? -6 : 0
-                }px)`,
-              }}
-            />
-          </button>
-
-          {/* Seletor rápido de tipo de chute (F ou clique) */}
+          {/* Indicador de estilo de finalização (Normal / Q: Colocado / E: Cavadinha) */}
           <div className="flex flex-col gap-0.5">
             <span className="text-[10px] font-extrabold text-[#475569]">
-              CHUTE (F)
+              FINALIZAÇÃO
             </span>
             <div className="flex overflow-hidden rounded border border-[#475569] bg-[#334155] p-0.5 text-[10px] font-black">
               {(
                 [
+                  { id: 'normal', label: 'Normal' },
+                  { id: 'finesse', label: 'Q Coloc.' },
+                  { id: 'chip', label: 'E Cavad.' },
                   { id: 'low', label: 'Rast.' },
-                  { id: 'normal', label: 'Norm.' },
-                  { id: 'chip', label: 'Cavad.' },
                 ] as const
               ).map((opt) => (
                 <button
@@ -716,56 +692,19 @@ export function QuickMatchScreen({
                   onClick={() => engineRef.current?.setShotStyle(opt.id)}
                   className={`cursor-pointer rounded-sm px-1.5 py-0.5 transition ${
                     hud.shotStyle === opt.id
-                      ? opt.id === 'chip'
-                        ? 'bg-[#7c3aed] text-white'
-                        : opt.id === 'low'
-                          ? 'bg-[#0284c7] text-white'
-                          : 'bg-[#16a34a] text-white'
+                      ? opt.id === 'finesse'
+                        ? 'bg-[#eab308] text-[#111827]'
+                        : opt.id === 'chip'
+                          ? 'bg-[#7c3aed] text-white'
+                          : opt.id === 'low'
+                            ? 'bg-[#0284c7] text-white'
+                            : 'bg-[#16a34a] text-white'
                       : 'text-slate-200 hover:bg-white/10'
                   }`}
                 >
                   {opt.label}
                 </button>
               ))}
-            </div>
-          </div>
-
-          <div className="h-7 w-px bg-[#94a3b8]" />
-
-          <div className="w-28">
-            <div className="flex items-center justify-between text-[11px] font-extrabold">
-              <span>EFEITO</span>
-              <span className="text-[#15803d]">{curveLabel}</span>
-            </div>
-            <div className="mt-1 flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => engineRef.current?.adjustCurve(-0.2)}
-                className="nss-dark-bar cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-bold text-white"
-              >
-                Q
-              </button>
-              <div className="relative h-2 flex-1 overflow-hidden rounded-sm border border-[#475569] bg-[#334155]">
-                <div className="absolute top-0 bottom-0 left-1/2 w-px bg-white/60" />
-                <div
-                  className="nss-green-fill absolute top-0 bottom-0"
-                  style={
-                    hud.curveSetting >= 0
-                      ? { left: '50%', width: `${hud.curveSetting * 50}%` }
-                      : {
-                          right: '50%',
-                          width: `${Math.abs(hud.curveSetting) * 50}%`,
-                        }
-                  }
-                />
-              </div>
-              <button
-                type="button"
-                onClick={() => engineRef.current?.adjustCurve(0.2)}
-                className="nss-dark-bar cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-bold text-white"
-              >
-                E
-              </button>
             </div>
           </div>
 
@@ -813,12 +752,12 @@ export function QuickMatchScreen({
 
         <div className="hidden rounded border border-black/40 bg-[#141a21]/82 px-3 py-1.5 text-xs font-semibold text-slate-200 shadow-lg md:block">
           <span className="font-extrabold text-white">WASD+Shift</span> Correr ·{' '}
-          <span className="font-extrabold text-[#4ade80]">Esq.</span> Chute/Cabeceio ·{' '}
+          <span className="font-extrabold text-[#4ade80]">Esq.</span> Chute ·{' '}
+          <span className="font-extrabold text-[#facc15]">Q+Esq.</span> Colocado ·{' '}
+          <span className="font-extrabold text-[#c084fc]">E+Esq.</span> Cavadinha ·{' '}
           <span className="font-extrabold text-[#38bdf8]">Dir.</span> Passe / Bote (+Shift Carrinho) ·{' '}
-          <span className="font-extrabold text-white">Espaço/V</span> Corte/Adiantada/Pedir ·{' '}
-          <span className="font-extrabold text-[#c084fc]">X</span> Passe Alto ·{' '}
-          <span className="font-extrabold text-[#facc15]">F</span> Chute ·{' '}
-          <span className="font-extrabold text-[#facc15]">Q/E/Scroll</span> Curva
+          <span className="font-extrabold text-white">Espaço/V</span> Corte/Pedir ·{' '}
+          <span className="font-extrabold text-[#c084fc]">X</span> Lançamento
         </div>
       </div>
     </div>
