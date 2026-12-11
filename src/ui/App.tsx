@@ -62,11 +62,11 @@ import { TrainingArenaScreen } from '@/ui/screens/TrainingArenaScreen';
 
 function StarRow({ count, max = 10 }: { count: number; max?: number }) {
   return (
-    <div className="flex items-center gap-0.5">
+    <div className="flex items-center gap-1">
       {Array.from({ length: max }).map((_, i) => (
         <Star
           key={i}
-          className={`h-3.5 w-3.5 ${
+          className={`h-4 w-4 sm:h-5 sm:w-5 ${
             i < count
               ? 'fill-[#ffd233] text-[#b45309]'
               : 'fill-[#475569]/40 text-[#334155]/60'
@@ -416,32 +416,32 @@ export function App() {
       }
     >
       {activeTab === 'perfil' && (
-        <div className="space-y-2.5">
-          <div className="nss-silver-bar flex items-center justify-between rounded-t px-3 py-1">
-            <span className="text-sm font-black tracking-wide text-[#1f2937]">
+        <div className="flex flex-1 flex-col justify-between gap-3.5">
+          <div className="nss-silver-bar flex items-center justify-between rounded-t px-4 py-2">
+            <span className="text-base font-black tracking-wide text-[#1f2937]">
               Hub Semanal • Semana {career.week} • {POSITION_LABELS[player.position]} ({player.age} anos)
             </span>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               {player.trophies.length > 0 && (
                 <span
                   title={player.trophies.join(' · ')}
-                  className="rounded bg-[#3a2f0b] px-2 py-0.5 text-[11px] font-black text-[#fde047]"
+                  className="rounded bg-[#3a2f0b] px-2.5 py-1 text-xs font-black text-[#fde047]"
                 >
                   🏆 {player.trophies.length}
                 </span>
               )}
-              <span className="rounded bg-[#1e293b] px-2 py-0.5 text-[11px] font-black text-[#4ade80]">
+              <span className="rounded bg-[#1e293b] px-3 py-1 text-xs font-black text-[#4ade80]">
                 OVR {overall}
               </span>
             </div>
           </div>
 
-          <div className="grid gap-2.5 md:grid-cols-[1.3fr_1fr]">
+          <div className="grid gap-3.5 lg:grid-cols-[1.35fr_1fr]">
             {/* Coluna esquerda: Clube, Posição, Média, Valor, Fama */}
-            <div className="space-y-2">
+            <div className="flex flex-col justify-between gap-2.5">
               <div className="grid grid-cols-2 overflow-hidden rounded border border-[#2b3038] shadow-sm">
                 <div
-                  className="px-3 py-1.5 text-center text-sm font-black tracking-wide"
+                  className="px-4 py-2.5 text-center text-base font-black tracking-wide"
                   style={{
                     backgroundColor: userClub.primaryColor,
                     color: userClub.secondaryColor,
@@ -449,59 +449,59 @@ export function App() {
                 >
                   {userClub.name.toUpperCase()}
                 </div>
-                <div className="nss-dark-bar px-3 py-1.5 text-center text-sm font-bold text-white">
+                <div className="nss-dark-bar flex items-center justify-center px-4 py-2.5 text-center text-base font-bold text-white">
                   {userRank}º • {divisionMeta.name}
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-3 gap-2.5">
                 <div className="flex overflow-hidden rounded border border-[#7c8796]">
-                  <div className="nss-silver-bar flex-1 px-1.5 py-1 text-center text-[11px] font-extrabold text-[#334155]">
+                  <div className="nss-silver-bar flex-1 px-2.5 py-2 text-center text-xs font-extrabold text-[#334155]">
                     Média
                   </div>
-                  <div className="nss-dark-bar flex-1 px-1.5 py-1 text-center text-xs font-black text-white">
+                  <div className="nss-dark-bar flex-1 px-2.5 py-2 text-center text-sm font-black text-white">
                     {avgRating.toFixed(1)}
                   </div>
                 </div>
                 <div className="flex overflow-hidden rounded border border-[#7c8796]">
-                  <div className="nss-silver-bar flex-1 px-1.5 py-1 text-center text-[11px] font-extrabold text-[#334155]">
+                  <div className="nss-silver-bar flex-1 px-2.5 py-2 text-center text-xs font-extrabold text-[#334155]">
                     Valor
                   </div>
-                  <div className="nss-dark-bar flex-1 px-1.5 py-1 text-center text-xs font-black text-[#fef08a]">
+                  <div className="nss-dark-bar flex-1 px-2.5 py-2 text-center text-sm font-black text-[#fef08a]">
                     {formatBrl(marketValue)}
                   </div>
                 </div>
                 <div className="flex overflow-hidden rounded border border-[#7c8796]">
-                  <div className="nss-silver-bar flex-1 px-1.5 py-1 text-center text-[11px] font-extrabold text-[#334155]">
+                  <div className="nss-silver-bar flex-1 px-2.5 py-2 text-center text-xs font-extrabold text-[#334155]">
                     Salário
                   </div>
-                  <div className="nss-dark-bar flex-1 px-1.5 py-1 text-center text-xs font-black text-[#4ade80]">
+                  <div className="nss-dark-bar flex-1 px-2.5 py-2 text-center text-sm font-black text-[#4ade80]">
                     R${player.weeklyWage}
                   </div>
                 </div>
               </div>
 
               <div className="flex items-center overflow-hidden rounded border border-[#7c8796]">
-                <div className="nss-silver-bar w-20 px-2 py-1 text-center text-xs font-extrabold text-[#334155]">
+                <div className="nss-silver-bar w-24 px-3 py-2 text-center text-sm font-extrabold text-[#334155]">
                   Fama
                 </div>
-                <div className="nss-dark-bar flex flex-1 items-center justify-center px-2 py-1">
+                <div className="nss-dark-bar flex flex-1 items-center justify-center px-3 py-2">
                   <StarRow count={fameStars} max={10} />
                 </div>
-                <div className="nss-dark-bar border-l border-white/15 px-2.5 py-1 text-[11px] font-extrabold text-slate-200">
+                <div className="nss-dark-bar border-l border-white/15 px-3.5 py-2 text-xs font-extrabold text-slate-200">
                   {squadStatus} • {player.seasonStats.goals}G · {player.seasonStats.assists}A
                 </div>
               </div>
             </div>
 
             {/* Coluna direita: Agenda do Próximo Jogo */}
-            <div className="flex flex-col justify-between gap-2 rounded border border-[#7c8796] bg-[#e2e8f0]/90 p-2">
+            <div className="flex flex-col justify-between gap-2.5 rounded border border-[#7c8796] bg-[#e2e8f0]/92 p-3.5">
               {season.finished && seasonOutcome ? (
-                <div className="space-y-1.5 text-center">
-                  <p className="text-xs font-black text-[#15803d]">
+                <div className="space-y-2 text-center">
+                  <p className="text-sm font-black text-[#15803d]">
                     TEMPORADA {season.seasonYear} ENCERRADA!
                   </p>
-                  <p className="text-xs font-bold text-[#1e293b]">
+                  <p className="text-sm font-bold text-[#1e293b]">
                     Posição final: <strong>{seasonOutcome.rank}º lugar</strong>{' '}
                     {seasonOutcome.champion
                       ? `🏆 CAMPEÃO DA ${divisionMeta.shortName.toUpperCase()}!`
@@ -511,24 +511,24 @@ export function App() {
                           ? `⬇ REBAIXADO À ${DIVISION_META[seasonOutcome.nextDivision].shortName.toUpperCase()}`
                           : `• Permaneceu na ${divisionMeta.shortName}`}
                   </p>
-                  <p className="text-[11px] font-semibold text-[#475569]">
+                  <p className="text-xs font-semibold text-[#475569]">
                     {player.seasonStats.matchesPlayed} jogos • {player.seasonStats.goals} gols •{' '}
                     {player.seasonStats.assists} assist. • Nota {avgRating.toFixed(1)}
                   </p>
                 </div>
               ) : (
                 <>
-                  <div className="flex items-center justify-between text-[11px] font-extrabold text-[#334155]">
+                  <div className="flex items-center justify-between text-xs font-extrabold text-[#334155]">
                     <span>
                       PRÓXIMO JOGO • RODADA {season.currentRound}/{season.totalRounds}
                     </span>
-                    <span className="rounded bg-[#1e293b] px-1.5 py-0.5 text-[10px] text-white">
+                    <span className="rounded bg-[#1e293b] px-2 py-0.5 text-[11px] text-white">
                       {userIsHomeInFixture ? 'EM CASA' : 'FORA'}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between gap-2 rounded border border-[#94a3b8] bg-white px-2.5 py-1.5">
+                  <div className="flex items-center justify-between gap-3 rounded border border-[#94a3b8] bg-white px-3.5 py-2.5">
                     <span
-                      className="rounded border border-black/25 px-2 py-0.5 text-xs font-black"
+                      className="rounded border border-black/25 px-3 py-1 text-sm font-black"
                       style={{
                         backgroundColor: userClub.primaryColor,
                         color: userClub.secondaryColor,
@@ -536,18 +536,18 @@ export function App() {
                     >
                       {userClub.shortName}
                     </span>
-                    <span className="text-xs font-black text-[#475569]">VS</span>
-                    <div className="flex items-center gap-1.5 text-right">
+                    <span className="text-sm font-black text-[#475569]">VS</span>
+                    <div className="flex items-center gap-2 text-right">
                       <div className="leading-tight">
-                        <p className="text-xs font-black text-[#0f172a]">
+                        <p className="text-sm font-black text-[#0f172a]">
                           {opponentClub.name}
                         </p>
-                        <p className="text-[10px] font-semibold text-[#475569]">
+                        <p className="text-xs font-semibold text-[#475569]">
                           OVR {opponentClub.overall} • {opponentClub.city}/{opponentClub.state}
                         </p>
                       </div>
                       <span
-                        className="rounded border border-black/25 px-2 py-0.5 text-xs font-black"
+                        className="rounded border border-black/25 px-3 py-1 text-sm font-black"
                         style={{
                           backgroundColor: opponentClub.primaryColor,
                           color: opponentClub.secondaryColor,
@@ -560,18 +560,18 @@ export function App() {
                 </>
               )}
 
-              <div className="grid grid-cols-4 gap-1">
+              <div className="grid grid-cols-4 gap-2">
                 <button
                   type="button"
                   onClick={() => setActiveScreen('sprint1_arena')}
-                  className="nss-btn rounded px-1.5 py-1 text-center text-[11px] font-extrabold text-[#1f2937]"
+                  className="nss-btn rounded px-2 py-1.5 text-center text-xs font-extrabold text-[#1f2937]"
                 >
                   Arena
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveScreen('sprint2_match')}
-                  className="nss-btn rounded px-1.5 py-1 text-center text-[11px] font-extrabold text-[#1f2937]"
+                  className="nss-btn rounded px-2 py-1.5 text-center text-xs font-extrabold text-[#1f2937]"
                 >
                   Amistoso
                 </button>
@@ -579,18 +579,18 @@ export function App() {
                   type="button"
                   onClick={() => setSavesModalOpen(true)}
                   title="Gerenciar 3 slots de save e Exportar/Importar JSON"
-                  className="nss-btn flex items-center justify-center gap-1 rounded px-1.5 py-1 text-[11px] font-extrabold text-[#1d4ed8]"
+                  className="nss-btn flex items-center justify-center gap-1 rounded px-2 py-1.5 text-xs font-extrabold text-[#1d4ed8]"
                 >
-                  <Save className="h-3 w-3" />
+                  <Save className="h-3.5 w-3.5" />
                   Saves
                 </button>
                 <button
                   type="button"
                   onClick={resetCareer}
                   title="Criar novo atleta"
-                  className="nss-btn flex items-center justify-center gap-1 rounded px-1.5 py-1 text-[11px] font-extrabold text-[#991b1b]"
+                  className="nss-btn flex items-center justify-center gap-1 rounded px-2 py-1.5 text-xs font-extrabold text-[#991b1b]"
                 >
-                  <RotateCcw className="h-3 w-3" />
+                  <RotateCcw className="h-3.5 w-3.5" />
                   Nova
                 </button>
               </div>
@@ -599,7 +599,7 @@ export function App() {
 
           {/* Resumo da última rodada jogada + botão da Gazeta da Bola */}
           {career.lastMatchSummary && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#16a34a]/60 bg-[#14261c]/90 px-3 py-1.5 text-xs text-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#16a34a]/60 bg-[#14261c]/90 px-4 py-2 text-sm text-white">
               <span>
                 <strong>Rodada {career.lastMatchSummary.round}:</strong>{' '}
                 {getClubById(career.lastMatchSummary.homeClubId)?.shortName}{' '}
@@ -614,7 +614,7 @@ export function App() {
                   ? ` (${career.lastMatchSummary.userGoals}G)`
                   : ''}
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2.5">
                 <span className="font-extrabold text-[#fef08a]">
                   +{formatBrl(
                     career.lastMatchSummary.wageEarned +
@@ -626,9 +626,9 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => setNewspaperOpen(true)}
-                    className="flex items-center gap-1 rounded border border-[#facc15]/60 bg-[#facc15] px-2 py-0.5 text-[10px] font-black text-[#111827] hover:brightness-105"
+                    className="flex items-center gap-1.5 rounded border border-[#facc15]/60 bg-[#facc15] px-3 py-1 text-xs font-black text-[#111827] hover:brightness-105"
                   >
-                    <Newspaper className="h-3 w-3" />
+                    <Newspaper className="h-3.5 w-3.5" />
                     Jornal
                   </button>
                 )}
@@ -638,30 +638,30 @@ export function App() {
 
           {/* Dilema Semanal (DNA NSS 5) */}
           {activeDilemma && (
-            <div className="rounded border border-[#d97706]/70 bg-[#fffbeb]/95 p-2.5 shadow-sm">
+            <div className="rounded border border-[#d97706]/70 bg-[#fffbeb]/95 p-4 shadow-sm">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-black text-[#92400e]">
+                <span className="text-sm font-black text-[#92400e]">
                   ⚡ DILEMA DA SEMANA: {activeDilemma.title}
                 </span>
-                <span className="rounded bg-[#fef3c7] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-[#b45309]">
+                <span className="rounded bg-[#fef3c7] px-2 py-0.5 text-[11px] font-extrabold uppercase text-[#b45309]">
                   {activeDilemma.category}
                 </span>
               </div>
-              <p className="mt-0.5 text-[11px] font-semibold text-[#1e293b]">
+              <p className="mt-1 text-xs sm:text-sm font-semibold text-[#1e293b]">
                 {activeDilemma.prompt}
               </p>
-              <div className="mt-1.5 grid gap-1.5 sm:grid-cols-2">
+              <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
                 {activeDilemma.choices.map((choice) => (
                   <button
                     key={choice.id}
                     type="button"
                     onClick={() => handleAnswerDilemma(choice.id)}
-                    className="nss-btn rounded px-2.5 py-1 text-left transition"
+                    className="nss-btn rounded px-3.5 py-2.5 text-left transition"
                   >
-                    <p className="text-[11px] font-black text-[#0f172a]">
+                    <p className="text-sm font-black text-[#0f172a]">
                       {choice.label}
                     </p>
-                    <p className="text-[9px] font-bold text-[#475569]">
+                    <p className="text-xs font-bold text-[#475569]">
                       {choice.summary}
                     </p>
                   </button>
@@ -671,26 +671,26 @@ export function App() {
           )}
 
           {!activeDilemma && feedbackMsg && (
-            <div className="rounded border border-[#16a34a]/50 bg-[#14261c]/90 px-3 py-1 text-center text-xs font-bold text-[#86efac]">
+            <div className="rounded border border-[#16a34a]/50 bg-[#14261c]/90 px-4 py-2 text-center text-sm font-bold text-[#86efac]">
               {feedbackMsg}
             </div>
           )}
 
           {/* 4 Barras de Status Reais + Personalização da Bola */}
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2">
             {[
               { label: 'Felicidade', pct: player.happiness },
               { label: 'Habilidades (OVR)', pct: overall },
               { label: 'Energia Semanal', pct: player.energy },
               { label: 'Estilo de Vida', pct: player.lifestylePct },
             ].map((bar) => (
-              <div key={bar.label} className="nss-silver-bar rounded p-1.5">
-                <p className="mb-1 text-center text-[11px] font-extrabold text-[#1f2937]">
+              <div key={bar.label} className="nss-silver-bar rounded p-2.5">
+                <p className="mb-1.5 text-center text-xs sm:text-sm font-extrabold text-[#1f2937]">
                   {bar.label}
                 </p>
-                <div className="h-4 w-full overflow-hidden rounded-sm border border-[#475569] bg-[#5a6370]">
+                <div className="h-6 w-full overflow-hidden rounded-sm border border-[#475569] bg-[#5a6370]">
                   <div
-                    className="nss-green-fill flex h-full items-center justify-center text-[11px] font-black text-[#082906]"
+                    className="nss-green-fill flex h-full items-center justify-center text-xs font-black text-[#082906]"
                     style={{ width: `${Math.max(4, Math.min(100, bar.pct))}%` }}
                   >
                     {bar.pct}%
@@ -700,24 +700,24 @@ export function App() {
             ))}
           </div>
 
-          <div className="nss-silver-bar flex flex-wrap items-center justify-between gap-2 rounded px-2.5 py-1.5">
-            <span className="text-[11px] font-extrabold text-[#1f2937]">
+          <div className="nss-silver-bar flex flex-wrap items-center justify-between gap-2 rounded px-4 py-2.5">
+            <span className="text-xs sm:text-sm font-extrabold text-[#1f2937]">
               Personalizar Bola em Campo:
             </span>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {BALL_STYLES.map((style) => (
                 <button
                   key={style.id}
                   type="button"
                   onClick={() => setBallStyle(style.id)}
-                  className={`flex items-center gap-1.5 rounded border px-2 py-0.5 text-[11px] font-extrabold transition ${
+                  className={`flex items-center gap-1.5 rounded border px-3 py-1 text-xs font-extrabold transition ${
                     ballStyle === style.id
                       ? 'border-[#15803d] bg-[#32f028]/35 text-[#082406]'
                       : 'border-[#94a3b8] bg-white/85 text-[#334155] hover:bg-white'
                   }`}
                 >
                   <span
-                    className="inline-block h-3 w-3 rounded-full border border-black/40"
+                    className="inline-block h-3.5 w-3.5 rounded-full border border-black/40"
                     style={{
                       background: `radial-gradient(circle at 30% 30%, ${style.baseLight}, ${style.baseDark})`,
                     }}
@@ -731,9 +731,9 @@ export function App() {
       )}
 
       {activeTab === 'liga' && (
-        <div className="space-y-2">
-          <div className="nss-silver-bar flex items-center justify-between rounded-t px-3 py-1">
-            <span className="text-sm font-black tracking-wide text-[#1f2937]">
+        <div className="flex min-h-0 flex-1 flex-col gap-3">
+          <div className="nss-silver-bar flex flex-wrap items-center justify-between gap-2 rounded-t px-4 py-2">
+            <span className="text-base font-black tracking-wide text-[#1f2937]">
               {divisionMeta.name} {season.seasonYear} • 16 Clubes{' '}
               {divisionMeta.hasPromotion && divisionMeta.hasRelegation
                 ? '(G4 sobe · Z4 cai)'
@@ -741,7 +741,7 @@ export function App() {
                   ? '(G4 sobe)'
                   : '(1º Campeão · Z4 cai)'}
             </span>
-            <div className="flex gap-1">
+            <div className="flex gap-1.5">
               {(
                 [
                   ['tabela', 'Tabela'],
@@ -753,7 +753,7 @@ export function App() {
                   key={id}
                   type="button"
                   onClick={() => setLeagueSubTab(id)}
-                  className={`nss-btn rounded px-2 py-0.5 text-[11px] font-extrabold ${
+                  className={`nss-btn rounded px-3 py-1 text-xs font-extrabold ${
                     leagueSubTab === id
                       ? 'nss-btn-active text-[#0f2910]'
                       : 'text-[#334155]'
@@ -766,8 +766,8 @@ export function App() {
           </div>
 
           {leagueSubTab === 'tabela' && (
-            <div className="max-h-[305px] overflow-y-auto rounded border border-[#64748b] bg-white/95 shadow">
-              <div className="nss-dark-bar sticky top-0 grid grid-cols-[30px_1fr_28px_28px_28px_28px_36px_38px] px-2 py-1 text-[11px] font-extrabold text-white">
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto rounded border border-[#64748b] bg-white/95 shadow">
+              <div className="nss-dark-bar sticky top-0 grid grid-cols-[44px_1fr_46px_46px_46px_46px_54px_58px] px-4 py-2 text-xs font-extrabold text-white">
                 <span>#</span>
                 <span>Clube</span>
                 <span className="text-center">J</span>
@@ -777,79 +777,81 @@ export function App() {
                 <span className="text-center">SG</span>
                 <span className="text-right">Pts</span>
               </div>
-              {standings.map((row, idx) => {
-                const isUserClub = row.clubId === player.clubId;
-                const isG4 = idx < 4 && (divisionMeta.hasPromotion || idx === 0);
-                const isZ4 = divisionMeta.hasRelegation && idx >= standings.length - 4;
-                return (
-                  <div
-                    key={row.clubId}
-                    className={`grid grid-cols-[30px_1fr_28px_28px_28px_28px_36px_38px] items-center border-t border-[#cbd5e1] px-2 py-1 text-xs font-bold ${
-                      isUserClub
-                        ? 'bg-[#32f028]/35 text-[#082406]'
-                        : isZ4
-                          ? 'bg-[#fee2e2]/80 text-[#7f1d1d]'
-                          : idx % 2 === 0
-                            ? 'bg-white text-[#1f2937]'
-                            : 'bg-[#eef2f6] text-[#1f2937]'
-                    }`}
-                  >
-                    <span
-                      className={`font-black ${
-                        isG4
-                          ? 'text-[#15803d]'
+              <div className="flex flex-1 flex-col divide-y divide-[#cbd5e1]">
+                {standings.map((row, idx) => {
+                  const isUserClub = row.clubId === player.clubId;
+                  const isG4 = idx < 4 && (divisionMeta.hasPromotion || idx === 0);
+                  const isZ4 = divisionMeta.hasRelegation && idx >= standings.length - 4;
+                  return (
+                    <div
+                      key={row.clubId}
+                      className={`grid flex-1 grid-cols-[44px_1fr_46px_46px_46px_46px_54px_58px] items-center px-4 py-1.5 text-sm font-bold ${
+                        isUserClub
+                          ? 'bg-[#32f028]/35 text-[#082406]'
                           : isZ4
-                            ? 'text-[#b91c1c]'
-                            : 'text-[#475569]'
+                            ? 'bg-[#fee2e2]/80 text-[#7f1d1d]'
+                            : idx % 2 === 0
+                              ? 'bg-white text-[#1f2937]'
+                              : 'bg-[#eef2f6] text-[#1f2937]'
                       }`}
                     >
-                      {idx + 1}º
-                    </span>
-                    <div className="flex min-w-0 items-center gap-1.5">
                       <span
-                        className="inline-flex h-5 w-8 shrink-0 items-center justify-center rounded border border-black/25 text-[9px] font-black"
-                        style={{
-                          backgroundColor: row.primaryColor,
-                          color: row.secondaryColor,
-                        }}
+                        className={`font-black ${
+                          isG4
+                            ? 'text-[#15803d]'
+                            : isZ4
+                              ? 'text-[#b91c1c]'
+                              : 'text-[#475569]'
+                        }`}
                       >
-                        {row.shortName}
+                        {idx + 1}º
                       </span>
-                      <span className="truncate">{row.clubName}</span>
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span
+                          className="inline-flex h-6 w-10 shrink-0 items-center justify-center rounded border border-black/25 text-[10px] font-black"
+                          style={{
+                            backgroundColor: row.primaryColor,
+                            color: row.secondaryColor,
+                          }}
+                        >
+                          {row.shortName}
+                        </span>
+                        <span className="truncate">{row.clubName}</span>
+                      </div>
+                      <span className="text-center tabular-nums">{row.played}</span>
+                      <span className="text-center tabular-nums">{row.wins}</span>
+                      <span className="text-center tabular-nums">{row.draws}</span>
+                      <span className="text-center tabular-nums">{row.losses}</span>
+                      <span className="text-center tabular-nums">
+                        {row.goalDiff > 0 ? `+${row.goalDiff}` : row.goalDiff}
+                      </span>
+                      <span className="text-right font-black tabular-nums text-[#0f172a]">
+                        {row.points}
+                      </span>
                     </div>
-                    <span className="text-center tabular-nums">{row.played}</span>
-                    <span className="text-center tabular-nums">{row.wins}</span>
-                    <span className="text-center tabular-nums">{row.draws}</span>
-                    <span className="text-center tabular-nums">{row.losses}</span>
-                    <span className="text-center tabular-nums">
-                      {row.goalDiff > 0 ? `+${row.goalDiff}` : row.goalDiff}
-                    </span>
-                    <span className="text-right font-black tabular-nums text-[#0f172a]">
-                      {row.points}
-                    </span>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           )}
 
           {leagueSubTab === 'artilharia' && (
-            <div className="max-h-[305px] overflow-y-auto rounded border border-[#64748b] bg-white/95 shadow">
-              <div className="nss-dark-bar grid grid-cols-[34px_1fr_64px_54px] px-3 py-1 text-xs font-extrabold text-white">
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto rounded border border-[#64748b] bg-white/95 shadow">
+              <div className="nss-dark-bar sticky top-0 grid grid-cols-[48px_1fr_84px_72px] px-4 py-2 text-xs font-extrabold text-white">
                 <span>#</span>
                 <span>Jogador</span>
                 <span className="text-center">Clube</span>
                 <span className="text-right">Gols</span>
               </div>
               {topScorers.length === 0 ? (
-                <p className="p-4 text-center text-xs font-semibold text-[#475569]">
+                <div className="flex flex-1 items-center justify-center p-6 text-center text-sm font-semibold text-[#475569]">
                   Nenhum gol marcado ainda. Jogue a Rodada 1 para inaugurar a artilharia!
-                </p>
+                </div>
               ) : (
                 topScorers.map((scorer, idx) => (
                   <div
                     key={`${scorer.clubId}-${scorer.playerName}-${idx}`}
-                    className={`grid grid-cols-[34px_1fr_64px_54px] items-center border-t border-[#cbd5e1] px-3 py-1.5 text-xs font-bold ${
+                    className={`grid grid-cols-[48px_1fr_84px_72px] items-center border-t border-[#cbd5e1] px-4 py-2 text-sm font-bold ${
                       scorer.isUser
                         ? 'bg-[#32f028]/35 text-[#082406]'
                         : idx % 2 === 0
@@ -874,7 +876,7 @@ export function App() {
           )}
 
           {leagueSubTab === 'rodada' && (
-            <div className="max-h-[305px] space-y-1 overflow-y-auto rounded border border-[#64748b] bg-[#e2e8f0]/90 p-2">
+            <div className="grid flex-1 auto-rows-fr grid-cols-1 gap-2.5 overflow-y-auto rounded border border-[#64748b] bg-[#e2e8f0]/92 p-3.5 lg:grid-cols-2">
               {displayedRoundFixtures.map((f) => {
                 const h = getClubById(f.homeClubId);
                 const a = getClubById(f.awayClubId);
@@ -883,7 +885,7 @@ export function App() {
                 return (
                   <div
                     key={f.id}
-                    className={`grid grid-cols-[1fr_70px_1fr] items-center rounded border px-2.5 py-1 text-xs font-bold ${
+                    className={`grid grid-cols-[1fr_88px_1fr] items-center rounded border px-4 py-3 text-sm font-bold ${
                       isUserMatch
                         ? 'border-[#15803d] bg-[#32f028]/30 text-[#082406]'
                         : 'border-[#cbd5e1] bg-white text-[#1f2937]'
@@ -903,23 +905,23 @@ export function App() {
       )}
 
       {activeTab === 'habilidades' && (
-        <div className="space-y-2">
-          <div className="nss-silver-bar flex flex-wrap items-center justify-between gap-2 rounded-t px-3 py-1">
-            <span className="text-sm font-black tracking-wide text-[#1f2937]">
+        <div className="flex flex-1 flex-col gap-3">
+          <div className="nss-silver-bar flex flex-wrap items-center justify-between gap-2 rounded-t px-4 py-2">
+            <span className="text-base font-black tracking-wide text-[#1f2937]">
               Treino Semanal ({career.trainedThisWeek}/{MAX_TRAININGS_PER_WEEK} feitos)
             </span>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={handleRecover}
-                className="nss-btn rounded px-2 py-0.5 text-[11px] font-extrabold text-[#15803d]"
+                className="nss-btn rounded px-3 py-1 text-xs font-extrabold text-[#15803d]"
               >
                 Fisioterapia (+{RECOVERY_ENERGY_GAIN}% En · {formatBrl(RECOVERY_COST)})
               </button>
               <button
                 type="button"
                 onClick={() => setActiveScreen('sprint1_arena')}
-                className="nss-btn rounded px-2 py-0.5 text-[11px] font-extrabold text-[#334155]"
+                className="nss-btn rounded px-3 py-1 text-xs font-extrabold text-[#334155]"
               >
                 Praticar na Arena
               </button>
@@ -927,12 +929,12 @@ export function App() {
           </div>
 
           {feedbackMsg && (
-            <div className="rounded border border-[#16a34a]/50 bg-[#14261c]/90 px-3 py-1 text-center text-xs font-bold text-[#86efac]">
+            <div className="rounded border border-[#16a34a]/50 bg-[#14261c]/90 px-4 py-2 text-center text-sm font-bold text-[#86efac]">
               {feedbackMsg}
             </div>
           )}
 
-          <div className="space-y-1.5 rounded border border-[#8a94a2] bg-[#e2e8f0]/90 p-2.5">
+          <div className="grid flex-1 auto-rows-fr gap-2.5 rounded border border-[#8a94a2] bg-[#e2e8f0]/92 p-3.5">
             {SKILL_ORDER.map((skillKey) => {
               const val = player.skills[skillKey];
               const stars = Math.max(1, Math.min(10, Math.round(val / 10)));
@@ -944,22 +946,22 @@ export function App() {
               return (
                 <div
                   key={skillKey}
-                  className="grid grid-cols-[130px_1fr_42px_118px] items-center gap-2"
+                  className="grid grid-cols-[150px_1fr_56px_148px] items-center gap-3 sm:grid-cols-[180px_1fr_64px_164px]"
                 >
-                  <div className="nss-silver-bar rounded px-2 py-1 text-xs font-extrabold text-[#1f2937]">
+                  <div className="nss-silver-bar flex h-full items-center rounded px-3 py-2 text-sm font-extrabold text-[#1f2937]">
                     {SKILL_LABELS[skillKey]}
                   </div>
-                  <div className="nss-dark-bar flex items-center justify-center rounded px-2 py-1">
+                  <div className="nss-dark-bar flex h-full items-center justify-center rounded px-3 py-2">
                     <StarRow count={stars} max={10} />
                   </div>
-                  <div className="nss-dark-bar rounded py-1 text-center text-xs font-black text-white tabular-nums">
+                  <div className="nss-dark-bar flex h-full items-center justify-center rounded py-2 text-center text-sm font-black text-white tabular-nums">
                     {val}
                   </div>
                   <button
                     type="button"
                     disabled={disabled}
                     onClick={() => handleTrain(skillKey)}
-                    className={`rounded py-1 text-center text-[11px] font-extrabold ${
+                    className={`flex h-full items-center justify-center rounded py-2 text-center text-xs sm:text-sm font-extrabold ${
                       disabled
                         ? 'cursor-not-allowed border border-[#94a3b8] bg-[#cbd5e1] text-[#64748b]'
                         : 'nss-btn text-[#15803d]'
@@ -974,28 +976,28 @@ export function App() {
         </div>
       )}
       {activeTab === 'relacoes' && (
-        <div className="space-y-2">
-          <div className="nss-silver-bar flex flex-wrap items-center justify-between gap-2 rounded-t px-3 py-1">
-            <span className="text-sm font-black tracking-wide text-[#1f2937]">
+        <div className="flex flex-1 flex-col gap-3">
+          <div className="nss-silver-bar flex flex-wrap items-center justify-between gap-2 rounded-t px-4 py-2">
+            <span className="text-base font-black tracking-wide text-[#1f2937]">
               Relacionamentos ({career.socialActionsThisWeek}/{MAX_SOCIAL_ACTIONS_PER_WEEK} ações na semana)
             </span>
-            <div className="flex items-center gap-2 text-[11px] font-extrabold text-[#1f2937]">
-              <span className="rounded bg-[#1e293b] px-2 py-0.5 text-[#4ade80]">
+            <div className="flex items-center gap-2 text-xs font-extrabold text-[#1f2937]">
+              <span className="rounded bg-[#1e293b] px-2.5 py-1 text-[#4ade80]">
                 Elenco: {squadStatus}
               </span>
-              <span className="rounded bg-[#1e293b] px-2 py-0.5 text-[#fef08a]">
+              <span className="rounded bg-[#1e293b] px-2.5 py-1 text-[#fef08a]">
                 Patrocínio: +{formatBrl(sponsorPerMatch)}/jogo
               </span>
             </div>
           </div>
 
           {feedbackMsg && (
-            <div className="rounded border border-[#16a34a]/50 bg-[#14261c]/90 px-3 py-1 text-center text-xs font-bold text-[#86efac]">
+            <div className="rounded border border-[#16a34a]/50 bg-[#14261c]/90 px-4 py-2 text-center text-sm font-bold text-[#86efac]">
               {feedbackMsg}
             </div>
           )}
 
-          <div className="space-y-1.5 rounded border border-[#8a94a2] bg-[#e2e8f0]/90 p-2.5">
+          <div className="grid flex-1 auto-rows-fr gap-2.5 rounded border border-[#8a94a2] bg-[#e2e8f0]/92 p-3.5">
             {RELATIONSHIP_ORDER.map((key) => {
               const meta = RELATIONSHIP_META[key];
               const val = player.relationships[key];
@@ -1007,20 +1009,20 @@ export function App() {
               return (
                 <div
                   key={key}
-                  className="grid grid-cols-[1fr_132px] items-center gap-2 rounded border border-[#cbd5e1] bg-white/90 px-2.5 py-1.5"
+                  className="grid grid-cols-[1fr_168px] items-center gap-4 rounded border border-[#cbd5e1] bg-white/92 px-4 py-3 sm:grid-cols-[1fr_200px]"
                 >
                   <div className="min-w-0">
-                    <div className="flex items-center justify-between text-xs font-extrabold text-[#0f172a]">
+                    <div className="flex items-center justify-between text-sm font-extrabold text-[#0f172a]">
                       <span>{meta.label}</span>
                       <span className="tabular-nums text-[#15803d]">{val}%</span>
                     </div>
-                    <div className="my-1 h-2.5 w-full overflow-hidden rounded-sm border border-[#475569] bg-[#334155]">
+                    <div className="my-1.5 h-3.5 w-full overflow-hidden rounded-sm border border-[#475569] bg-[#334155]">
                       <div
                         className="nss-green-fill h-full transition-all"
                         style={{ width: `${val}%` }}
                       />
                     </div>
-                    <p className="truncate text-[10px] font-semibold text-[#475569]">
+                    <p className="truncate text-xs font-semibold text-[#475569]">
                       {meta.effectDesc}
                     </p>
                   </div>
@@ -1028,14 +1030,14 @@ export function App() {
                     type="button"
                     disabled={disabled}
                     onClick={() => handleSocial(key)}
-                    className={`rounded px-2 py-1.5 text-center text-[11px] font-extrabold leading-tight ${
+                    className={`rounded px-3 py-2.5 text-center text-xs sm:text-sm font-extrabold leading-tight ${
                       disabled
                         ? 'cursor-not-allowed border border-[#94a3b8] bg-[#cbd5e1] text-[#64748b]'
                         : 'nss-btn text-[#15803d]'
                     }`}
                   >
                     <div>{meta.actionLabel}</div>
-                    <div className="text-[9px] font-bold opacity-85">
+                    <div className="mt-0.5 text-[11px] font-bold opacity-85">
                       +{meta.actionGain}% ·{' '}
                       {meta.actionCost > 0 ? formatBrl(meta.actionCost) : 'Grátis'}
                       {meta.actionEnergy > 0 ? ` · ${meta.actionEnergy}% En` : ''}
@@ -1049,12 +1051,12 @@ export function App() {
       )}
 
       {activeTab === 'loja' && (
-        <div className="space-y-2">
-          <div className="nss-silver-bar flex flex-wrap items-center justify-between gap-2 rounded-t px-3 py-1">
-            <span className="text-sm font-black tracking-wide text-[#1f2937]">
+        <div className="flex min-h-0 flex-1 flex-col gap-3">
+          <div className="nss-silver-bar flex flex-wrap items-center justify-between gap-2 rounded-t px-4 py-2">
+            <span className="text-base font-black tracking-wide text-[#1f2937]">
               Loja • Equipamentos &amp; Estilo de Vida
             </span>
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1.5">
               {(
                 [
                   ['all', 'Tudo'],
@@ -1067,7 +1069,7 @@ export function App() {
                   key={cat}
                   type="button"
                   onClick={() => setStoreFilter(cat)}
-                  className={`nss-btn rounded px-2 py-0.5 text-[11px] font-extrabold ${
+                  className={`nss-btn rounded px-3 py-1 text-xs font-extrabold ${
                     storeFilter === cat
                       ? 'nss-btn-active text-[#0f2910]'
                       : 'text-[#334155]'
@@ -1080,18 +1082,18 @@ export function App() {
           </div>
 
           {equippedBoots && (
-            <div className="rounded border border-[#eab308]/60 bg-[#2b2207]/90 px-3 py-1 text-center text-[11px] font-bold text-[#fde047]">
+            <div className="rounded border border-[#eab308]/60 bg-[#2b2207]/90 px-4 py-2 text-center text-xs sm:text-sm font-bold text-[#fde047]">
               Chuteira equipada em campo: <strong>{equippedBoots.name}</strong> ({equippedBoots.description})
             </div>
           )}
 
           {feedbackMsg && (
-            <div className="rounded border border-[#16a34a]/50 bg-[#14261c]/90 px-3 py-1 text-center text-xs font-bold text-[#86efac]">
+            <div className="rounded border border-[#16a34a]/50 bg-[#14261c]/90 px-4 py-2 text-center text-sm font-bold text-[#86efac]">
               {feedbackMsg}
             </div>
           )}
 
-          <div className="max-h-[285px] space-y-1.5 overflow-y-auto rounded border border-[#8a94a2] bg-[#e2e8f0]/90 p-2">
+          <div className="grid flex-1 auto-rows-fr grid-cols-1 gap-3 overflow-y-auto rounded border border-[#8a94a2] bg-[#e2e8f0]/92 p-3.5 lg:grid-cols-2">
             {STORE_ITEMS.filter(
               (item) => storeFilter === 'all' || item.category === storeFilter,
             ).map((item) => {
@@ -1102,14 +1104,14 @@ export function App() {
               return (
                 <div
                   key={item.id}
-                  className="flex items-center justify-between gap-2 rounded border border-[#cbd5e1] bg-white/95 px-2.5 py-1.5"
+                  className="flex items-center justify-between gap-3 rounded border border-[#cbd5e1] bg-white/95 px-4 py-3"
                 >
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-xs font-black text-[#0f172a]">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-black text-[#0f172a]">
                         {item.name}
                       </span>
-                      <span className="rounded bg-[#e2e8f0] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-[#475569]">
+                      <span className="rounded bg-[#e2e8f0] px-2 py-0.5 text-[10px] font-extrabold uppercase text-[#475569]">
                         {item.category === 'boots'
                           ? 'Chuteira'
                           : item.category === 'recovery'
@@ -1117,7 +1119,7 @@ export function App() {
                             : 'Estilo'}
                       </span>
                     </div>
-                    <p className="text-[11px] font-semibold text-[#475569]">
+                    <p className="mt-0.5 text-xs font-semibold text-[#475569]">
                       {item.description}
                     </p>
                   </div>
@@ -1127,7 +1129,7 @@ export function App() {
                       type="button"
                       disabled={isEquipped}
                       onClick={() => handleEquipBoots(item.id)}
-                      className={`shrink-0 rounded px-3 py-1 text-xs font-black ${
+                      className={`shrink-0 rounded px-4 py-2 text-xs sm:text-sm font-black ${
                         isEquipped
                           ? 'border border-[#15803d] bg-[#dcfce7] text-[#15803d]'
                           : 'nss-btn text-[#1f2937]'
@@ -1136,7 +1138,7 @@ export function App() {
                       {isEquipped ? 'Equipada' : 'Equipar'}
                     </button>
                   ) : owned ? (
-                    <span className="shrink-0 rounded border border-[#15803d]/40 bg-[#dcfce7] px-3 py-1 text-xs font-black text-[#15803d]">
+                    <span className="shrink-0 rounded border border-[#15803d]/40 bg-[#dcfce7] px-4 py-2 text-xs sm:text-sm font-black text-[#15803d]">
                       Adquirido
                     </span>
                   ) : (
@@ -1144,7 +1146,7 @@ export function App() {
                       type="button"
                       disabled={!canAfford}
                       onClick={() => handleBuyItem(item.id)}
-                      className={`shrink-0 rounded px-3 py-1 text-xs font-black ${
+                      className={`shrink-0 rounded px-4 py-2 text-xs sm:text-sm font-black ${
                         canAfford
                           ? 'nss-btn nss-btn-active text-[#0f2910]'
                           : 'cursor-not-allowed border border-[#94a3b8] bg-[#cbd5e1] text-[#64748b]'
