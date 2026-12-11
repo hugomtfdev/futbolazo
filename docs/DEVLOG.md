@@ -4,6 +4,34 @@ Registro cronológico das decisões, entregas e aprendizados da nossa dupla indi
 
 ---
 
+## [2026-12-11] — Sprint 3.2–3.4: Criação de Atleta, Hub Semanal, Treino & Partidas Oficiais da Carreira
+### Entregas Realizadas
+- **Modelo Puro de Carreira & Persistência (`src/simulation/career.ts`, `src/store/gameStore.ts`):**
+  - Criado o núcleo puro da carreira (zero DOM/Canvas): atleta de 16 anos com posição (`ATA`/`MEI`/`VOL`/`ZAG`), aparência (tom de pele, cabelo, número), 7 atributos (OVR inicial `46–49` conforme `BALANCE.md`), valor de mercado dinâmico, fama, felicidade, saldo em R$ e salário semanal (`R$ 450`).
+  - Curva progressiva de treino semanal (`MAX_TRAININGS_PER_WEEK = 2`), sessão de fisioterapia (`+25%` energia por `R$ 200`) e `completeCareerMatch` integrando placar/gols/assistências/nota, simulação automática dos outros 7 jogos da rodada, artilharia e pagamento de salário + bônus.
+  - Estado conectado ao `useGameStore` com persistência automática em `localStorage`.
+- **Tela Criar Atleta & Hub Semanal (`src/ui/screens/CreatePlayerScreen.tsx`, `src/ui/App.tsx`, `src/ui/components/StadiumFrame.tsx`):**
+  - Fluxo completo dentro do `StadiumFrame`: criação de atleta com prévia do uniforme e escolha entre os 16 clubes da Série D; Hub Semanal vivo com agenda da próxima rodada, resumo pós-jogo, tabela completa de 16 clubes (com G4 destacado), resultados da rodada, artilharia e aba de treinos semanais.
+- **Integração 11v11 ↔ Carreira (`src/engine/match/matchEngine.ts`, `src/ui/screens/QuickMatchScreen.tsx`):**
+  - `MatchEngine` agora aceita `MatchEngineConfig` com `homeClub`/`awayClub`, uniformes reais via máscara RGB (`buildClubKitPalette`), perfis de IA tática por clube (`buildPresetProfile('D', style)`), número da camisa e fôlego inicial da semana.
+  - Overlay de apito final em modo carreira fecha a rodada oficialmente (`Finalizar Rodada & Receber Salário`), atualizando tabela, artilharia e avançando para a próxima semana (até o encerramento das 30 rodadas).
+- **Validação (`tests/simulation/career.test.ts`):** **25/25 suítes, 137/137 testes passando** e `tsc -b && vite build` limpo.
+
+### Marco Concluído
+- **Sprint 3 — Loop de Carreira & Liga Brasileira Fictícia 100% concluída!** Próxima fronteira: **Sprint 4 — Vida Fora de Campo (DNA NSS 5)**.
+
+---
+
+## [2026-12-11] — Sprint 3.1: 16 Clubes Brasileiros (Série D) & Motor Puro da Liga
+### Entregas Realizadas
+- **Banco de 16 Clubes da Série D (`src/data/brazilianLeague.ts`):**
+  - Expandido para `SERIES_D_CLUBS` com 16 clubes fictícios representativos das 5 regiões do Brasil (`OVR 47–57`), cada um com cores de camisa/calção/meião, estádio, estilo tático da IA (`balanced`/`possession`/`counter`/`direct`/`press`) e 3 artilheiros base (mantendo `SERIES_D_PREVIEW_CLUBS` retrocompatível).
+- **Motor Puro da Liga (`src/simulation/leagueEngine.ts`):**
+  - Zero DOM/Canvas: `generateRoundRobinSchedule` (método de Berger determinístico: 30 rodadas × 8 jogos = 240 partidas, turno e returno com inversão de mando), `simulateAiFixture` (Poisson ponderado por OVR, mando de campo e estilo + artilheiros/minutos), `recordMatchResult`, `simulateRemainingRoundFixtures` (avanço automático de rodada/fim de temporada), `computeStandings` (critérios oficiais brasileiros: Pontos → Vitórias → Saldo → Gols Pró + sequência dos últimos 5 jogos) e `computeTopScorers`.
+- **Validação (`tests/simulation/leagueEngine.test.ts`):** 5 novos testes cobrindo integridade dos 16 clubes, calendário completo de 240 jogos, simulação de temporada inteira (30 rodadas), critérios de desempate e registro de partida do usuário + artilharia (**24/24 suítes, 134/134 testes passando**, `tsc -b && vite build` limpo).
+
+---
+
 ## [2026-12-10] — Sprint 2.8 (Polimento): Carrinhos & Agressividade Inteligentes da IA
 ### Entregas Realizadas
 - **Decisor Geométrico de Carrinhos (`src/engine/ai/tactics.ts`):**

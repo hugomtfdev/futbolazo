@@ -109,13 +109,12 @@
 
 ---
 
-## Sprint 3 — Loop de Carreira & Liga Brasileira Fictícia
+## Sprint 3 — Loop de Carreira & Liga Brasileira Fictícia *(Concluída)*
 *Objetivo: transformar a partida em um jogo de carreira contínuo.*
-- [ ] Tela de Criação de Atleta (nome, aparência/cor, posição, 16 anos, atributos iniciais)
-- [ ] Banco de dados de 16 clubes fictícios inspirados no Brasil (Série D — Liga de Acesso)
-- [ ] Calendário de rodadas, tabela de classificação (pontos, vitórias, saldo, gols pró) e artilharia
-- [ ] Simulador automático das partidas dos outros clubes da rodada
-- [ ] Hub Semanal: agenda do próximo jogo, tela de treino para evoluir atributos e pagamento de salários
+- [x] **3.1 — 16 Clubes da Série D + Motor Puro da Liga (`brazilianLeague.ts`, `leagueEngine.ts`):** banco completo de 16 clubes fictícios nacionais (OVR 47–57, uniformes, estilo tático e artilheiros), calendário turno/returno de 30 rodadas (240 jogos), simulador automático dos outros jogos da rodada, tabela pelos critérios brasileiros (Pts → V → SG → GP) e artilharia
+- [x] **3.2 — Criação de Atleta, Modelo de Carreira & Persistência (`career.ts`, `gameStore.ts`, `CreatePlayerScreen.tsx`):** atleta de 16 anos (nome, camisa, posição `ATA`/`MEI`/`VOL`/`ZAG`, tom de pele, cabelo, prévia do uniforme, OVR inicial 46–49, escolha entre os 16 clubes da Série D) e persistência automática em `localStorage`
+- [x] **3.3 — Hub Semanal, Tabela/Artilharia Reais & Treino de Atributos (`App.tsx`, `StadiumFrame.tsx`):** agenda do próximo jogo da rodada, tabela completa dos 16 clubes (com G4 destacado), resultados da rodada, artilharia, treinos semanais (2/semana com custo progressivo de energia), fisioterapia e pagamento de salários + bônus
+- [x] **3.4 — Integração Partida 11v11 ↔ Carreira (`matchEngine.ts`, `QuickMatchScreen.tsx`):** uniformes reais dos dois clubes via máscara RGB (`buildClubKitPalette`), perfis táticos de IA por clube (`buildPresetProfile`), fôlego inicial da carreira, fechamento da rodada pós-apito com simulação automática dos outros 7 jogos e resumo de fim de temporada
 
 ---
 

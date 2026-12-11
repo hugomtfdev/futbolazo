@@ -1,3 +1,5 @@
+import { type TacticalStyle } from '@/engine/ai/aiPresets';
+
 export interface ClubSeed {
   id: string;
   name: string;
@@ -9,20 +11,34 @@ export interface ClubSeed {
   overall: number;
 }
 
+export interface ClubDefinition extends ClubSeed {
+  stadiumName: string;
+  shortsColor: string;
+  socksColor: string;
+  tacticalStyle: TacticalStyle;
+  /** 3 principais jogadores ofensivos usados na artilharia das partidas simuladas */
+  keyScorers: readonly [string, string, string];
+}
+
 /**
- * Semente inicial de clubes fictícios inspirados no futebol brasileiro (Série D).
- * Será expandida para 16 clubes completos na Sprint 3.
+ * 16 clubes fictícios inspirados no futebol brasileiro (Série D — Liga de Acesso).
+ * Distribuição nacional (Sul, Sudeste, Centro-Oeste, Nordeste e Norte) com OVR 46–58.
  */
-export const SERIES_D_PREVIEW_CLUBS: ClubSeed[] = [
+export const SERIES_D_CLUBS: readonly ClubDefinition[] = [
   {
     id: 'atletico-serra',
     name: 'Atlético da Serra',
     shortName: 'ATS',
     city: 'Caxias do Sul',
     state: 'RS',
+    stadiumName: 'Estádio dos Pinheiros',
     primaryColor: '#15803d',
     secondaryColor: '#f8fafc',
+    shortsColor: '#f8fafc',
+    socksColor: '#15803d',
     overall: 52,
+    tacticalStyle: 'balanced',
+    keyScorers: ['Caio Pinheiro', 'Dudu Gaúcho', 'Léo Bastos'],
   },
   {
     id: 'estrela-norte',
@@ -30,9 +46,14 @@ export const SERIES_D_PREVIEW_CLUBS: ClubSeed[] = [
     shortName: 'ENF',
     city: 'Belém',
     state: 'PA',
+    stadiumName: 'Arena do Guajará',
     primaryColor: '#1d4ed8',
     secondaryColor: '#facc15',
+    shortsColor: '#1e3a8a',
+    socksColor: '#facc15',
     overall: 50,
+    tacticalStyle: 'counter',
+    keyScorers: ['Ruan Pará', 'Tiquinho Belém', 'Vitor Tapajós'],
   },
   {
     id: 'uniao-cerrado',
@@ -40,9 +61,14 @@ export const SERIES_D_PREVIEW_CLUBS: ClubSeed[] = [
     shortName: 'UCE',
     city: 'Goiânia',
     state: 'GO',
+    stadiumName: 'Serra Dourada Nova',
     primaryColor: '#dc2626',
     secondaryColor: '#111827',
+    shortsColor: '#111827',
+    socksColor: '#dc2626',
     overall: 54,
+    tacticalStyle: 'direct',
+    keyScorers: ['Breno Goiano', 'Matheus Pequi', 'Igor Araguaia'],
   },
   {
     id: 'porto-alegre-sc',
@@ -50,8 +76,203 @@ export const SERIES_D_PREVIEW_CLUBS: ClubSeed[] = [
     shortName: 'RLE',
     city: 'Santos',
     state: 'SP',
+    stadiumName: 'Vila das Ondas',
     primaryColor: '#f8fafc',
     secondaryColor: '#0f172a',
+    shortsColor: '#0f172a',
+    socksColor: '#f8fafc',
     overall: 55,
+    tacticalStyle: 'possession',
+    keyScorers: ['Kauã Caiçara', 'Gabriel Maré', 'Pedro Litoral'],
+  },
+  {
+    id: 'esporte-sertao',
+    name: 'Esporte Clube Sertão',
+    shortName: 'ECS',
+    city: 'Petrolina',
+    state: 'PE',
+    stadiumName: 'Caldeirão do Velho Chico',
+    primaryColor: '#ea580c',
+    secondaryColor: '#fef3c7',
+    shortsColor: '#7c2d12',
+    socksColor: '#ea580c',
+    overall: 51,
+    tacticalStyle: 'press',
+    keyScorers: ['Zé Cariri', 'Juninho Agreste', 'Neto Mandacaru'],
+  },
+  {
+    id: 'guanabara-ac',
+    name: 'Guanabara AC',
+    shortName: 'GAC',
+    city: 'Niterói',
+    state: 'RJ',
+    stadiumName: 'Estádio da Baía',
+    primaryColor: '#7f1d1d',
+    secondaryColor: '#fde047',
+    shortsColor: '#f8fafc',
+    socksColor: '#7f1d1d',
+    overall: 56,
+    tacticalStyle: 'possession',
+    keyScorers: ['Thiago Carioca', 'Luan Niterói', 'Fábio Neves'],
+  },
+  {
+    id: 'ouro-preto-fc',
+    name: 'Ouro Preto FC',
+    shortName: 'OPF',
+    city: 'Ouro Preto',
+    state: 'MG',
+    stadiumName: 'Arena das Gerais',
+    primaryColor: '#ca8a04',
+    secondaryColor: '#111827',
+    shortsColor: '#111827',
+    socksColor: '#ca8a04',
+    overall: 53,
+    tacticalStyle: 'balanced',
+    keyScorers: ['Gustavo Mineiro', 'Rafael Inconfidentes', 'Danilo Rocha'],
+  },
+  {
+    id: 'bahia-sol-ec',
+    name: 'Sol da Bahia EC',
+    shortName: 'SBA',
+    city: 'Feira de Santana',
+    state: 'BA',
+    stadiumName: 'Estádio do Portal',
+    primaryColor: '#0284c7',
+    secondaryColor: '#ffffff',
+    shortsColor: '#dc2626',
+    socksColor: '#0284c7',
+    overall: 54,
+    tacticalStyle: 'counter',
+    keyScorers: ['Nino Baiano', 'Éverton Feira', 'Yuri Dendezeiro'],
+  },
+  {
+    id: 'parana-pinhal',
+    name: 'Pinhal Atlético',
+    shortName: 'PIN',
+    city: 'Londrina',
+    state: 'PR',
+    stadiumName: 'Estádio do Café Novo',
+    primaryColor: '#047857',
+    secondaryColor: '#fef08a',
+    shortsColor: '#064e3b',
+    socksColor: '#047857',
+    overall: 52,
+    tacticalStyle: 'direct',
+    keyScorers: ['Lucas Araucária', 'Vinícius Tibagi', 'André Paraná'],
+  },
+  {
+    id: 'amazonas-verde',
+    name: 'Rio Negro SC',
+    shortName: 'RNS',
+    city: 'Manaus',
+    state: 'AM',
+    stadiumName: 'Arena da Floresta',
+    primaryColor: '#111827',
+    secondaryColor: '#22c55e',
+    shortsColor: '#111827',
+    socksColor: '#22c55e',
+    overall: 49,
+    tacticalStyle: 'counter',
+    keyScorers: ['Ícaro Manaus', 'Raimundo Solimões', 'Cauan Norte'],
+  },
+  {
+    id: 'ilha-floripa',
+    name: 'Atlético da Ilha',
+    shortName: 'ATI',
+    city: 'Florianópolis',
+    state: 'SC',
+    stadiumName: 'Estádio da Lagoa',
+    primaryColor: '#2563eb',
+    secondaryColor: '#ffffff',
+    shortsColor: '#ffffff',
+    socksColor: '#2563eb',
+    overall: 53,
+    tacticalStyle: 'possession',
+    keyScorers: ['Bernardo Ilha', 'Henrique Sul', 'Moisés Campeche'],
+  },
+  {
+    id: 'pantanal-ec',
+    name: 'Pantanal EC',
+    shortName: 'PAN',
+    city: 'Cuiabá',
+    state: 'MT',
+    stadiumName: 'Arena do Pantanal Sul',
+    primaryColor: '#65a30d',
+    secondaryColor: '#fef9c3',
+    shortsColor: '#1a2e05',
+    socksColor: '#65a30d',
+    overall: 48,
+    tacticalStyle: 'direct',
+    keyScorers: ['Wesley Cuiabá', 'Sandro Tuiuiú', 'Diego Pantaneiro'],
+  },
+  {
+    id: 'fortaleza-dunas',
+    name: 'Dunas do Ceará FC',
+    shortName: 'DCF',
+    city: 'Sobral',
+    state: 'CE',
+    stadiumName: 'Estádio dos Ventos',
+    primaryColor: '#9333ea',
+    secondaryColor: '#ffffff',
+    shortsColor: '#581c87',
+    socksColor: '#9333ea',
+    overall: 51,
+    tacticalStyle: 'press',
+    keyScorers: ['Cleiton Jangada', 'Kauan Sobral', 'Alan Cearense'],
+  },
+  {
+    id: 'campinas-ferroviaria',
+    name: 'Ferroviária do Interior',
+    shortName: 'FER',
+    city: 'Ribeirão Preto',
+    state: 'SP',
+    stadiumName: 'Estádio dos Trilhos',
+    primaryColor: '#991b1b',
+    secondaryColor: '#ffffff',
+    shortsColor: '#ffffff',
+    socksColor: '#991b1b',
+    overall: 57,
+    tacticalStyle: 'press',
+    keyScorers: ['Guilherme Mogiana', 'Felipe Paulista', 'Murilo Braga'],
+  },
+  {
+    id: 'planalto-central',
+    name: 'Planalto Central FC',
+    shortName: 'PCF',
+    city: 'Taguatinga',
+    state: 'DF',
+    stadiumName: 'Arena do Eixo',
+    primaryColor: '#0f766e',
+    secondaryColor: '#facc15',
+    shortsColor: '#134e4a',
+    socksColor: '#0f766e',
+    overall: 47,
+    tacticalStyle: 'balanced',
+    keyScorers: ['Eduardo Planalto', 'Jhonatan Cerrado', 'Vagner Brasília'],
+  },
+  {
+    id: 'pampa-azul',
+    name: 'Grêmio Pampa Azul',
+    shortName: 'GPA',
+    city: 'Pelotas',
+    state: 'RS',
+    stadiumName: 'Estádio da Fronteira',
+    primaryColor: '#0369a1',
+    secondaryColor: '#0f172a',
+    shortsColor: '#0f172a',
+    socksColor: '#0369a1',
+    overall: 55,
+    tacticalStyle: 'balanced',
+    keyScorers: ['Maicon Fronteira', 'Tchê Pelotas', 'Rodrigo Pampa'],
   },
 ];
+
+/** Retrocompatibilidade com prévia da Sprint 1–2 */
+export const SERIES_D_PREVIEW_CLUBS: ClubSeed[] = SERIES_D_CLUBS.slice(0, 4);
+
+export function getClubById(
+  clubId: string,
+  clubs: readonly ClubDefinition[] = SERIES_D_CLUBS,
+): ClubDefinition | undefined {
+  return clubs.find((c) => c.id === clubId);
+}

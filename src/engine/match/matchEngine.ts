@@ -20,7 +20,9 @@ import {
   MatchSimulation,
   type MatchSimEvent,
 } from '@/engine/match/matchSimulation';
+import { type AiTuningProfile } from '@/engine/ai/aiProfile';
 import { type TacticalDebugSnapshot } from '@/engine/ai/tacticalDebug';
+import { type KitPalette } from '@/engine/renderer/characterSprites';
 import {
   renderArena,
   type CameraState,
@@ -34,6 +36,43 @@ export interface MatchClubInfo {
   name: string;
   shortName: string;
   badgeColor: string;
+}
+
+export interface MatchEngineConfig {
+  homeClub?: MatchClubInfo;
+  awayClub?: MatchClubInfo;
+  homeKit?: KitPalette;
+  awayKit?: KitPalette;
+  homeAiProfile?: AiTuningProfile;
+  awayAiProfile?: AiTuningProfile;
+  playerJerseyNumber?: number;
+  initialPlayerStamina?: number;
+}
+
+/** Constrói uma KitPalette compatível com a máscara RGB 3D->2D a partir das cores do clube. */
+export function buildClubKitPalette(
+  club: {
+    id: string;
+    primaryColor: string;
+    secondaryColor: string;
+    shortsColor: string;
+    socksColor: string;
+  },
+  appearance?: { skinTone: string; skinShadow: string; hairColor: string },
+): KitPalette {
+  return {
+    id: `club-${club.id}`,
+    outline: '#14181f',
+    hair: appearance?.hairColor ?? '#1b1614',
+    skin: appearance?.skinTone ?? '#e0a679',
+    skinShadow: appearance?.skinShadow ?? '#b87d50',
+    jersey: club.primaryColor,
+    jerseyShadow: club.primaryColor,
+    trim: club.secondaryColor,
+    shorts: club.shortsColor,
+    socks: club.socksColor,
+    boots: '#181c24',
+  };
 }
 
 export interface MatchHudSnapshot {
@@ -88,7 +127,13 @@ export class MatchEngine {
   private ctx: CanvasRenderingContext2D;
   private onHudUpdate: (snapshot: MatchHudSnapshot) => void;
   private sound = new SoundEngine();
-  private sim = new MatchSimulation({ mode: 'human' });
+  private sim: MatchSimulation;
+  private homeClub: MatchClubInfo;
+  private awayClub: MatchClubInfo;
+  private homeKit?: KitPalette;
+  private awayKit?: KitPalette;
+  private playerJerseyNumber?: number;
+  private initialPlayerStamina?: number;
 
   private rafId: number | null = null;
   private lastTimestamp = 0;
@@ -141,6 +186,7 @@ export class MatchEngine {
   constructor(
     canvas: HTMLCanvasElement,
     onHudUpdate: (snapshot: MatchHudSnapshot) => void,
+    config?: MatchEngineConfig,
   ) {
     this.canvas = canvas;
     const context = canvas.getContext('2d');
@@ -149,6 +195,17 @@ export class MatchEngine {
     }
     this.ctx = context;
     this.onHudUpdate = onHudUpdate;
+    this.homeClub = config?.homeClub ?? DEFAULT_HOME_CLUB;
+    this.awayClub = config?.awayClub ?? DEFAULT_AWAY_CLUB;
+    this.homeKit = config?.homeKit;
+    this.awayKit = config?.awayKit;
+    this.playerJerseyNumber = config?.playerJerseyNumber;
+    this.initialPlayerStamina = config?.initialPlayerStamina;
+    this.sim = new MatchSimulation({
+      mode: 'human',
+      homeAiProfile: config?.homeAiProfile,
+      awayAiProfile: config?.awayAiProfile,
+    });
 
     this.restartMatch();
   }
@@ -186,6 +243,12 @@ export class MatchEngine {
 
   public restartMatch(): void {
     this.sim.restartMatch();
+    if (this.playerJerseyNumber !== undefined) {
+      this.sim.player.jerseyNumber = this.playerJerseyNumber;
+    }
+    if (this.initialPlayerStamina !== undefined) {
+      this.sim.player.stamina = Math.max(40, Math.min(100, this.initialPlayerStamina));
+    }
     this.particles = [];
     this.netRippleTop = 0;
     this.netRippleBottom = 0;
@@ -454,8 +517,8 @@ export class MatchEngine {
           const kmh = Math.round(evt.speed * 3.6);
           const clubName =
             evt.scoringTeam === 'home'
-              ? DEFAULT_HOME_CLUB.name
-              : DEFAULT_AWAY_CLUB.name;
+              ? this.homeClub.name
+              : this.awayClub.name;
           const title = evt.scoringTeam === 'home' ? 'GOOOOL!' : 'GOL ADVERSÁRIO!';
           const color = evt.scoringTeam === 'home' ? '#26e31c' : '#ef4444';
           this.showCallout(
@@ -564,7 +627,7 @@ export class MatchEngine {
             this.sound.playWhistle('short');
           }
           const clubName =
-            evt.team === 'home' ? DEFAULT_HOME_CLUB.name : DEFAULT_AWAY_CLUB.name;
+            evt.team === 'home' ? this.homeClub.name : this.awayClub.name;
           const color = evt.team === 'home' ? '#4ade80' : '#f87171';
           if (evt.kind === 'throw_in') {
             this.showCallout(
@@ -757,6 +820,8 @@ export class MatchEngine {
         : null,
       tacticalDebug: this.tacticalDebugEnabled ? this.lastTacticalSnapshot : null,
       celebrationTimer: this.celebrationTimer,
+      homeKit: this.homeKit,
+      awayKit: this.awayKit,
       particles: this.particles,
       callout: this.callout,
       time: this.sim.elapsedTime,
@@ -771,8 +836,8 @@ export class MatchEngine {
     );
     const snap = this.lastTacticalSnapshot;
     this.onHudUpdate({
-      homeClub: DEFAULT_HOME_CLUB,
-      awayClub: DEFAULT_AWAY_CLUB,
+      homeClub: this.homeClub,
+      awayClub: this.awayClub,
       homeScore: this.sim.rules.homeScore,
       awayScore: this.sim.rules.awayScore,
       half: this.sim.rules.half,

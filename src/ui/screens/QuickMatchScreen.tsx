@@ -3,6 +3,7 @@ import { Activity, Award, Play, RotateCcw, Volume2, VolumeX } from 'lucide-react
 import { BallImpactPicker } from '@/ui/components/BallImpactPicker';
 import {
   MatchEngine,
+  type MatchEngineConfig,
   type MatchHudSnapshot,
 } from '@/engine/match/matchEngine';
 import {
@@ -12,8 +13,19 @@ import {
   type RatingTier,
 } from '@/engine/match/matchRating';
 
+export interface CareerMatchFinishedPayload {
+  homeScore: number;
+  awayScore: number;
+  userGoals: number;
+  userAssists: number;
+  userRating: number;
+}
+
 interface QuickMatchScreenProps {
   onExit: () => void;
+  matchConfig?: MatchEngineConfig;
+  careerMode?: boolean;
+  onCompleteCareerMatch?: (payload: CareerMatchFinishedPayload) => void;
 }
 
 const INITIAL_HUD: MatchHudSnapshot = {
@@ -89,18 +101,31 @@ function formatDelta(delta: number): string {
   return `${sign}${delta.toFixed(2)}`;
 }
 
-export function QuickMatchScreen({ onExit }: QuickMatchScreenProps) {
+export function QuickMatchScreen({
+  onExit,
+  matchConfig,
+  careerMode = false,
+  onCompleteCareerMatch,
+}: QuickMatchScreenProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<MatchEngine | null>(null);
-  const [hud, setHud] = useState<MatchHudSnapshot>(INITIAL_HUD);
+  const [hud, setHud] = useState<MatchHudSnapshot>(() => ({
+    ...INITIAL_HUD,
+    homeClub: matchConfig?.homeClub ?? INITIAL_HUD.homeClub,
+    awayClub: matchConfig?.awayClub ?? INITIAL_HUD.awayClub,
+  }));
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const engine = new MatchEngine(canvas, (snapshot) => {
-      setHud(snapshot);
-    });
+    const engine = new MatchEngine(
+      canvas,
+      (snapshot) => {
+        setHud(snapshot);
+      },
+      matchConfig,
+    );
     engineRef.current = engine;
     engine.start();
 
@@ -108,7 +133,7 @@ export function QuickMatchScreen({ onExit }: QuickMatchScreenProps) {
       engine.destroy();
       engineRef.current = null;
     };
-  }, []);
+  }, [matchConfig]);
 
   const curvePercent = Math.round(hud.curveSetting * 100);
   const curveLabel =
@@ -569,21 +594,42 @@ export function QuickMatchScreen({ onExit }: QuickMatchScreenProps) {
               </div>
 
               <div className="flex items-center justify-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => engineRef.current?.restartMatch()}
-                  className="nss-btn nss-btn-active flex items-center gap-1.5 rounded px-4 py-2 text-xs font-black text-[#0f2910]"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Jogar Novamente (Espaço)
-                </button>
-                <button
-                  type="button"
-                  onClick={onExit}
-                  className="nss-btn rounded px-4 py-2 text-xs font-extrabold text-[#1f2937]"
-                >
-                  Voltar ao Menu
-                </button>
+                {careerMode && onCompleteCareerMatch ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onCompleteCareerMatch({
+                        homeScore: hud.homeScore,
+                        awayScore: hud.awayScore,
+                        userGoals: hud.stats.goals,
+                        userAssists: hud.stats.assists,
+                        userRating: hud.stats.rating,
+                      })
+                    }
+                    className="nss-btn nss-btn-active flex items-center gap-1.5 rounded px-4 py-2 text-xs font-black text-[#0f2910]"
+                  >
+                    <Award className="h-3.5 w-3.5" />
+                    Finalizar Rodada &amp; Receber Salário
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.restartMatch()}
+                      className="nss-btn nss-btn-active flex items-center gap-1.5 rounded px-4 py-2 text-xs font-black text-[#0f2910]"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Jogar Novamente (Espaço)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onExit}
+                      className="nss-btn rounded px-4 py-2 text-xs font-extrabold text-[#1f2937]"
+                    >
+                      Voltar ao Menu
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           </div>

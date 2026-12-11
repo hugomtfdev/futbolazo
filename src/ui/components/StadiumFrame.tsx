@@ -16,7 +16,15 @@ interface StadiumFrameProps {
   version: string;
   activeTab: MenuTabId;
   onSelectTab: (tab: MenuTabId) => void;
-  onPlayArena: () => void;
+  onPlayAction: () => void;
+  playButtonLabel?: string;
+  nextStepLabel?: string;
+  playerHeaderLabel?: string;
+  bankLabel?: string;
+  energyPct?: number;
+  seasonLabel?: string;
+  roundLabel?: string;
+  hideNavigation?: boolean;
   children: ReactNode;
 }
 
@@ -28,7 +36,15 @@ export function StadiumFrame({
   version,
   activeTab,
   onSelectTab,
-  onPlayArena,
+  onPlayAction,
+  playButtonLabel = 'ENTRAR EM CAMPO',
+  nextStepLabel = 'Arena de Treino',
+  playerHeaderLabel = 'Promessa BR #9',
+  bankLabel = 'R$ 1.500',
+  energyPct = 100,
+  seasonLabel = 'Ano 1',
+  roundLabel = 'Pré-Temp.',
+  hideNavigation = false,
   children,
 }: StadiumFrameProps) {
   return (
@@ -112,25 +128,28 @@ export function StadiumFrame({
                 FUTBOLAZO
               </div>
               <div className="nss-dark-bar rounded px-4 py-1 text-sm font-bold text-white">
-                Promessa BR #10
+                {playerHeaderLabel}
               </div>
             </div>
 
             <div className="flex items-center gap-2">
               <div className="nss-dark-bar rounded px-3 py-0.5 text-center leading-tight text-white">
                 <p className="text-[10px] text-slate-300">Banco</p>
-                <p className="text-xs font-extrabold text-[#fef08a]">R$ 1.500</p>
+                <p className="text-xs font-extrabold text-[#fef08a]">{bankLabel}</p>
               </div>
               <div className="nss-dark-bar w-24 rounded px-2 py-1 text-center text-white">
                 <p className="text-[9px] leading-none text-slate-200">Energia</p>
                 <div className="mt-0.5 h-3 w-full overflow-hidden rounded-sm border border-[#1c2228] bg-[#2a313a]">
-                  <div className="nss-green-fill flex h-full w-full items-center justify-center text-[9px] font-black text-[#082406]">
-                    100%
+                  <div
+                    className="nss-green-fill flex h-full items-center justify-center text-[9px] font-black text-[#082406]"
+                    style={{ width: `${Math.max(0, Math.min(100, energyPct))}%` }}
+                  >
+                    {Math.round(energyPct)}%
                   </div>
                 </div>
               </div>
               <span
-                title={`Futbolazo v${version} — Sprint 1.6`}
+                title={`Futbolazo v${version} — Sprint 3`}
                 className="nss-btn flex h-7 items-center gap-1 rounded px-2 text-xs font-bold text-[#1f2937]"
               >
                 <HelpCircle className="h-3.5 w-3.5 text-[#16a34a]" />
@@ -146,78 +165,82 @@ export function StadiumFrame({
           <footer className="nss-silver-bar relative z-10 flex flex-wrap items-center justify-between gap-2 px-3 py-2">
             <div className="flex items-center gap-1.5">
               <div className="nss-dark-bar rounded px-2.5 py-1 text-center leading-tight text-white">
-                <p className="text-[10px] font-bold">Ano 1</p>
-                <p className="text-[10px] text-slate-200">Pré-Temp.</p>
+                <p className="text-[10px] font-bold">{seasonLabel}</p>
+                <p className="text-[10px] text-slate-200">{roundLabel}</p>
               </div>
 
-              <button
-                type="button"
-                onClick={() => onSelectTab('perfil')}
-                title="Perfil do Jogador"
-                className={`nss-btn flex h-9 items-center gap-1 rounded px-2.5 text-xs font-extrabold text-[#1f2937] ${
-                  activeTab === 'perfil' ? 'nss-btn-active' : ''
-                }`}
-              >
-                <Home className="h-4 w-4 text-[#16a34a]" />
-                <span className="hidden sm:inline">Perfil</span>
-              </button>
+              {!hideNavigation && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onSelectTab('perfil')}
+                    title="Perfil do Jogador"
+                    className={`nss-btn flex h-9 items-center gap-1 rounded px-2.5 text-xs font-extrabold text-[#1f2937] ${
+                      activeTab === 'perfil' ? 'nss-btn-active' : ''
+                    }`}
+                  >
+                    <Home className="h-4 w-4 text-[#16a34a]" />
+                    <span className="hidden sm:inline">Perfil</span>
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => onSelectTab('liga')}
-                title="Série D — Liga Brasileira Fictícia"
-                className={`nss-btn flex h-9 items-center gap-1 rounded px-2.5 text-xs font-extrabold text-[#1f2937] ${
-                  activeTab === 'liga' ? 'nss-btn-active' : ''
-                }`}
-              >
-                <Trophy className="h-4 w-4 text-[#d97706]" />
-                <span className="hidden sm:inline">Ligas</span>
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => onSelectTab('liga')}
+                    title="Série D — Liga Brasileira Fictícia"
+                    className={`nss-btn flex h-9 items-center gap-1 rounded px-2.5 text-xs font-extrabold text-[#1f2937] ${
+                      activeTab === 'liga' ? 'nss-btn-active' : ''
+                    }`}
+                  >
+                    <Trophy className="h-4 w-4 text-[#d97706]" />
+                    <span className="hidden sm:inline">Ligas</span>
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => onSelectTab('habilidades')}
-                title="Habilidades & Treino"
-                className={`nss-btn flex h-9 items-center gap-1 rounded px-2.5 text-xs font-extrabold text-[#1f2937] ${
-                  activeTab === 'habilidades' ? 'nss-btn-active' : ''
-                }`}
-              >
-                <Zap className="h-4 w-4 text-[#2563eb]" />
-                <span className="hidden sm:inline">Treino</span>
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => onSelectTab('habilidades')}
+                    title="Habilidades & Treino"
+                    className={`nss-btn flex h-9 items-center gap-1 rounded px-2.5 text-xs font-extrabold text-[#1f2937] ${
+                      activeTab === 'habilidades' ? 'nss-btn-active' : ''
+                    }`}
+                  >
+                    <Zap className="h-4 w-4 text-[#2563eb]" />
+                    <span className="hidden sm:inline">Treino</span>
+                  </button>
 
-              <button
-                type="button"
-                disabled
-                title="Relacionamentos (Sprint 4)"
-                className="flex h-9 cursor-not-allowed items-center rounded border border-[#9aa3af] bg-[#d8dde4]/75 px-2 text-[#64748b] opacity-65"
-              >
-                <Users className="h-4 w-4" />
-              </button>
+                  <button
+                    type="button"
+                    disabled
+                    title="Relacionamentos (Sprint 4)"
+                    className="flex h-9 cursor-not-allowed items-center rounded border border-[#9aa3af] bg-[#d8dde4]/75 px-2 text-[#64748b] opacity-65"
+                  >
+                    <Users className="h-4 w-4" />
+                  </button>
 
-              <button
-                type="button"
-                disabled
-                title="Estilo de Vida & Loja (Sprint 4)"
-                className="flex h-9 cursor-not-allowed items-center rounded border border-[#9aa3af] bg-[#d8dde4]/75 px-2 text-[#64748b] opacity-65"
-              >
-                <ShoppingBag className="h-4 w-4" />
-              </button>
+                  <button
+                    type="button"
+                    disabled
+                    title="Estilo de Vida & Loja (Sprint 4)"
+                    className="flex h-9 cursor-not-allowed items-center rounded border border-[#9aa3af] bg-[#d8dde4]/75 px-2 text-[#64748b] opacity-65"
+                  >
+                    <ShoppingBag className="h-4 w-4" />
+                  </button>
+                </>
+              )}
             </div>
 
             <div className="flex items-center gap-2">
               <div className="nss-dark-bar hidden rounded px-3 py-1 text-center leading-tight text-white md:block">
                 <p className="text-[10px] text-slate-300">Próximo passo</p>
-                <p className="text-xs font-bold">Arena de Treino</p>
+                <p className="text-xs font-bold">{nextStepLabel}</p>
               </div>
 
               <button
                 type="button"
-                onClick={onPlayArena}
+                onClick={onPlayAction}
                 className="nss-btn nss-btn-active flex h-9 items-center gap-1.5 rounded px-4 text-sm font-black tracking-wide text-[#0f2910]"
               >
                 <Award className="h-4 w-4 text-[#16a34a]" />
-                <span>ENTRAR EM CAMPO</span>
+                <span>{playButtonLabel}</span>
                 <ArrowRight className="h-4 w-4 stroke-[3] text-[#16a34a]" />
               </button>
             </div>
