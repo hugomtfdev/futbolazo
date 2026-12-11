@@ -27,6 +27,7 @@ import {
 } from '@/engine/ai/utilityBrain';
 import { kickBall, type BallState } from '@/engine/physics/ball';
 import { isBodyShieldingBall } from '@/engine/physics/collisions';
+import { shouldAttemptSmartSlideTackle } from '@/engine/ai/tactics';
 import { isRecklessTackleFoul } from '@/engine/match/setPieces';
 import {
   applyActorFirstTouch,
@@ -585,7 +586,7 @@ export class MatchAiCoordinator {
       // Se o bot está no meio de um carrinho deslizante, mantém o deslize físico real na grama
       if (actor.tackleTimer > 0 && actor.tackleKind === 'slide') {
         const progress = 1 - Math.min(1, actor.tackleTimer / 0.36);
-        const slideSpeed = 9.4 * (1 - progress * 0.72);
+        const slideSpeed = 9.2 * (1 - progress * 0.78);
         actor.vx = actor.tackleDirX * slideSpeed;
         actor.vy = actor.tackleDirY * slideSpeed;
         actor.x = clamp(actor.x + actor.vx * dt, 0.5, PITCH.width - 0.5);
@@ -662,6 +663,8 @@ export class MatchAiCoordinator {
         if (targetVictim && !targetVictim.immune) {
           const postDist = distance(actor, targetVictim);
           const distToBall = distance(actor, ball);
+          const shielded = isBodyShieldingBall(targetVictim, ball, actor);
+          const actorProfile = this.getProfileForTeam(actor.team);
           const ownPenaltyY =
             actor.team === 'away'
               ? actor.y <= PITCH.penaltyAreaDepth + 1.0
@@ -669,17 +672,23 @@ export class MatchAiCoordinator {
           const inOwnBox =
             ownPenaltyY && Math.abs(actor.x - PITCH.centerX) <= PITCH.penaltyAreaWidth * 0.52;
 
-          // Gatilho de CARRINHO DESLIZANTE (tackle_slide) da IA:
-          // Mais agressivo no meio/laterais; na própria área só se a bola estiver claramente acessível
+          // Gatilho inteligente de CARRINHO DESLIZANTE (tackle_slide) da IA:
+          // Evita carrinhos pelas costas, spam em portador parado e pênaltis imprudentes na área
           const canStartSlide =
             actor.tackleTimer <= 0 &&
             actor.tackleCooldown <= 0 &&
             actor.kickCooldown <= 0 &&
-            actor.stamina >= 18 &&
-            postDist >= 1.35 &&
-            postDist <= 2.95 &&
-            (assignment.commitTackle || postDist <= 2.35) &&
-            (!inOwnBox || distToBall <= 2.15);
+            shouldAttemptSmartSlideTackle({
+              tackler: actor,
+              tacklerRole: actor.role,
+              tacklerStamina: actor.stamina,
+              victim: targetVictim,
+              ball,
+              shielded,
+              inOwnBox,
+              commitTackle: Boolean(assignment.commitTackle),
+              tackleAggression: actorProfile.tackleAggression,
+            });
 
           if (canStartSlide) {
             const aimX = ball.x + targetVictim.vx * 0.14 - actor.x;
@@ -688,10 +697,10 @@ export class MatchAiCoordinator {
             if (dir.x !== 0 || dir.y !== 0) {
               actor.tackleTimer = 0.36;
               actor.tackleKind = 'slide';
-              actor.tackleCooldown = inOwnBox ? 1.85 : 1.35;
+              actor.tackleCooldown = inOwnBox ? 3.2 : 2.35;
               actor.tackleDirX = dir.x;
               actor.tackleDirY = dir.y;
-              actor.stamina = Math.max(0, actor.stamina - 10);
+              actor.stamina = Math.max(0, actor.stamina - 12);
               actor.facing = Math.atan2(dir.y, dir.x);
               actor.facingDir8 = angleToDir8(actor.facing);
               actor.gait = 'slide';
@@ -699,7 +708,6 @@ export class MatchAiCoordinator {
           }
 
           const isSliding = actor.tackleTimer > 0 && actor.tackleKind === 'slide';
-          const shielded = isBodyShieldingBall(targetVictim, ball, actor);
 
           // Checagem de falta em bote em pé ou carrinho imprudente por trás / sem tocar na bola
           if (allowFouls && (assignment.commitTackle || isSliding)) {
@@ -709,6 +717,9 @@ export class MatchAiCoordinator {
               ball,
               tackleKind: isSliding ? 'slide' : 'stand',
               victimShielding: shielded,
+              tackleDir: isSliding
+                ? { x: actor.tackleDirX, y: actor.tackleDirY }
+                : undefined,
             });
             if (foulCheck.foul) {
               result.foul = {

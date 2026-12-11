@@ -4,6 +4,19 @@ Registro cronológico das decisões, entregas e aprendizados da nossa dupla indi
 
 ---
 
+## [2026-12-10] — Sprint 2.8 (Polimento): Carrinhos & Agressividade Inteligentes da IA
+### Entregas Realizadas
+- **Decisor Geométrico de Carrinhos (`src/engine/ai/tactics.ts`):**
+  - Criado `shouldAttemptSmartSlideTackle`: bloqueia carrinhos pelas costas (`fromBehindDot > 0.28`), carrinhos em bola aérea (`ball.z > 0.45`), contra corpo protegendo a bola (`shielded`) ou perto demais (`< 1.42m`, priorizando bote em pé limpo com posse). Dentro da própria área (`inOwnBox`), exige ângulo frontal/lateral limpo (`<= 0.10`) e bola claramente mais próxima que o corpo (`distToBall <= postDist - 0.12`), eliminando pênaltis imprudentes.
+  - Exige motivação tática real (corte em transição de velocidade, bola adiantada/exposta ou pressão agressiva fora da área) e reduz propensão de atacantes (`LS`/`RS`) a dar carrinhos.
+  - Refinado `computeJockeyTarget` para não abandonar a contenção pelo lado do gol quando o defensor ainda está longe (`> 3.6m`).
+- **Agressividade Contínua & Cooldowns (`src/engine/ai/teamDirector.ts`, `src/engine/ai/teamAi3.ts`):**
+  - `profile.tackleAggression` agora escala continuamente tanto a janela de bote em pé (`commitRange`) quanto o alcance máximo de carrinho; `jockey` de contenção ativa apenas abaixo de `4.5m` (de longe o marcador fecha em corrida normal).
+  - Cooldown pós-carrinho elevado para `2.35s` (`3.2s` na própria área), stamina `12`, e `tackleDir` repassado corretamente para `isRecklessTackleFoul`.
+- **Validação (`tests/match/gameplayPolish.test.ts`):** **23/23 suítes, 129/129 testes passando**, `tsc -b && vite build` limpo e `npm run sim:ai -- --matches=10 --seed=1000` marcando **`91.1 / 100`** (`0.01s` parada/jogo, `3.1` bolas paradas/jogo, `1.56s` posse média, `22.9` desarmes/jogo, `1.4` crowding).
+
+---
+
 ## [2026-12-10] — Sprint 2.8 (T2–T4): Aptidão Composta, Otimizador Evolutivo v2 & Treinador Paralelo (`worker_threads`)
 ### Entregas Realizadas
 - **Função de Aptidão Composta (`src/engine/sim/trainerFitness.ts`):**

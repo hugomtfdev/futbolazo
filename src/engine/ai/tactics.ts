@@ -350,16 +350,16 @@ export function computeJockeyTarget(
   const distToCarrier = distance(defender, carrierPos);
   const distToBall = distance(defender, ballPos);
 
-  // Gatilho de bote:
-  // 1) Portador parado ou lento (ex.: recebendo ou hesitando) -> fecha rápido para roubar
-  // 2) Bola exposta perto do marcador sem proteção de costas
-  // 3) Portador já entrando na zona crítica da grande área
+  // Gatilho de bote: só abandona o Jockey pelo lado do gol quando está em alcance real
+  // de ataque à bola, evitando correr de longe sem contenção.
   const distCarrierToGoal = Math.abs(carrierPos.y - defendingGoal.lineY);
+  const inStrikeRange = distToCarrier <= 3.6 || distToBall <= 3.1;
   const commitTackle =
-    carrierSpeed < 4.2 ||
-    (!carrierShielding && distToBall <= 2.35) ||
-    (distToCarrier <= 3.05 && !carrierShielding) ||
-    distCarrierToGoal <= 20.0;
+    inStrikeRange &&
+    !carrierShielding &&
+    (distToBall <= 2.6 ||
+      (carrierSpeed < 3.8 && distToCarrier <= 3.3) ||
+      (distCarrierToGoal <= 18.0 && distToBall <= 2.8));
 
   if (commitTackle) {
     // Fecha diretamente na bola com leve vantagem pelo lado do gol
@@ -384,6 +384,97 @@ export function computeJockeyTarget(
     },
     commitTackle: false,
   };
+}
+
+export interface SmartSlideTackleInput {
+  tackler: Vec2;
+  tacklerRole: string;
+  tacklerStamina: number;
+  victim: Vec2 & { vx: number; vy: number; facing: number };
+  ball: Vec2 & { z: number };
+  shielded: boolean;
+  inOwnBox: boolean;
+  commitTackle: boolean;
+  tackleAggression: number;
+}
+
+/**
+ * Avalia se um carrinho deslizante (`tackle_slide`) é taticamente inteligente:
+ * - Evita spam em portador parado ou perto demais (prioriza bote em pé com posse)
+ * - Bloqueia carrinhos pelas costas e carrinhos imprudentes na própria área
+ * - Exige bola acessível no chão e motivação tática (transição em velocidade, bola adiantada ou pressão limpa)
+ */
+export function shouldAttemptSmartSlideTackle(
+  input: SmartSlideTackleInput,
+): boolean {
+  const {
+    tackler,
+    tacklerRole,
+    tacklerStamina,
+    victim,
+    ball,
+    shielded,
+    inOwnBox,
+    commitTackle,
+    tackleAggression,
+  } = input;
+
+  if (tacklerStamina < 22 || ball.z > 0.45 || shielded) {
+    return false;
+  }
+
+  const postDist = distance(tackler, victim);
+  const distToBall = distance(tackler, ball);
+  const aggressionFactor = clamp(tackleAggression - 0.5, 0, 1.0);
+  const maxSlideDist = inOwnBox
+    ? Math.min(2.25, 1.95 + aggressionFactor * 0.35)
+    : 2.15 + aggressionFactor * 0.65;
+
+  // Perto demais (< 1.42m): prefere bote em pé limpo para ficar com a posse
+  if (postDist < 1.42 || postDist > maxSlideDist) {
+    return false;
+  }
+
+  // Se a bola está mais longe do defensor do que o corpo do portador, o carrinho só acerta o adversário
+  if (distToBall > postDist + 0.12) {
+    return false;
+  }
+
+  const approach = normalize({ x: ball.x - tackler.x, y: ball.y - tackler.y });
+  const victimFwd = { x: Math.cos(victim.facing), y: Math.sin(victim.facing) };
+  // > 0 indica chegada pelas costas do portador (mesmo sentido que o portador corre/olha)
+  const fromBehindDot = approach.x * victimFwd.x + approach.y * victimFwd.y;
+
+  // Bloqueia carrinhos pelas costas; na própria área exige ângulo frontal/lateral muito limpo
+  if (inOwnBox) {
+    if (fromBehindDot > 0.1 || distToBall > postDist - 0.12) {
+      return false;
+    }
+  } else if (fromBehindDot > 0.28) {
+    return false;
+  }
+
+  // Atacantes dão menos carrinhos e apenas quando a bola está claramente exposta fora da área
+  const isForward = tacklerRole === 'LS' || tacklerRole === 'RS';
+  if (isForward && (inOwnBox || distToBall > postDist - 0.1 || fromBehindDot > 0.15)) {
+    return false;
+  }
+
+  const carrierSpeed = Math.hypot(victim.vx, victim.vy);
+  const ballOffsetFromVictim = distance(victim, ball);
+
+  const fastTransitionCut =
+    carrierSpeed >= 3.2 && distToBall <= postDist + 0.05;
+  const exposedTouchCut =
+    ballOffsetFromVictim >= 0.52 && distToBall <= postDist - 0.05;
+  const aggressivePressCut =
+    !inOwnBox &&
+    tackleAggression >= 1.05 &&
+    commitTackle &&
+    fromBehindDot <= 0.12 &&
+    distToBall <= 2.05;
+
+  return fastTransitionCut || exposedTouchCut || aggressivePressCut;
 }
 
 /**

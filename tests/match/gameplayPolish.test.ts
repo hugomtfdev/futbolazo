@@ -11,6 +11,7 @@ import { createGoalkeeper, GK_CONSTANTS, stepGoalkeeper } from '@/engine/ai/goal
 import { createMatchFieldActors } from '@/engine/ai/formations';
 import { createPassRequestState } from '@/engine/ai/teammateAi';
 import { MatchAiCoordinator } from '@/engine/ai/teamAi3';
+import { shouldAttemptSmartSlideTackle } from '@/engine/ai/tactics';
 
 describe('Polimento de Gameplay — Carrinhos IA, Faltas (BallImpact), Goleiro Aéreo & Passes', () => {
   it('permite escolher altura e curva pelo ponto de impacto clicado na bola (ballImpact)', () => {
@@ -154,5 +155,64 @@ describe('Polimento de Gameplay — Carrinhos IA, Faltas (BallImpact), Goleiro A
     }
 
     expect(startedSlide).toBe(true);
+  });
+
+  it('shouldAttemptSmartSlideTackle bloqueia carrinhos pelas costas, na área sem bola limpa, em bola aérea e perto demais', () => {
+    const baseInput = {
+      tackler: { x: 35.6, y: 50.2 },
+      tacklerRole: 'RCM',
+      tacklerStamina: 80,
+      victim: { x: 34, y: 52, vx: 0, vy: -5.2, facing: -Math.PI / 2 },
+      ball: { x: 34, y: 51.2, z: 0 },
+      shielded: false,
+      inOwnBox: false,
+      commitTackle: true,
+      tackleAggression: 0.95,
+    };
+
+    // Cenário ideal: diagonal frontal em portador veloz com bola exposta
+    expect(shouldAttemptSmartSlideTackle(baseInput)).toBe(true);
+
+    // Recusa carrinho vindo diretamente pelas costas
+    expect(
+      shouldAttemptSmartSlideTackle({
+        ...baseInput,
+        tackler: { x: 34, y: 54.1 },
+      }),
+    ).toBe(false);
+
+    // Recusa carrinho na própria área quando a bola não está claramente mais próxima que o corpo
+    expect(
+      shouldAttemptSmartSlideTackle({
+        ...baseInput,
+        tackler: { x: 35.7, y: 52.0 },
+        ball: { x: 34.0, y: 51.8, z: 0 },
+        inOwnBox: true,
+      }),
+    ).toBe(false);
+
+    // Recusa carrinho em bola aérea
+    expect(
+      shouldAttemptSmartSlideTackle({
+        ...baseInput,
+        ball: { x: 34, y: 51.2, z: 0.9 },
+      }),
+    ).toBe(false);
+
+    // Recusa carrinho perto demais (< 1.42m): prioriza bote em pé com controle
+    expect(
+      shouldAttemptSmartSlideTackle({
+        ...baseInput,
+        tackler: { x: 34.8, y: 51.4 },
+      }),
+    ).toBe(false);
+
+    // Respeita perfil de agressividade (paciente recusa a distância maior; agressivo aceita)
+    const mediumRange = {
+      ...baseInput,
+      tackler: { x: 36.1, y: 50.6 }, // ~2.52m
+    };
+    expect(shouldAttemptSmartSlideTackle({ ...mediumRange, tackleAggression: 0.6 })).toBe(false);
+    expect(shouldAttemptSmartSlideTackle({ ...mediumRange, tackleAggression: 1.25 })).toBe(true);
   });
 });

@@ -470,18 +470,20 @@ export function computeTeamTacticalPlan(params: {
       defendingGoal,
       shielded,
     );
-    // Ajusta agressividade de bote pelo perfil da IA
+    // Ajusta agressividade de bote de forma contínua pelo perfil da IA
     const distToBall = distance(presser, ball);
+    const commitRange = 1.65 + profile.tackleAggression * 1.15;
     const aggressiveCommit =
       jockey.commitTackle &&
-      (profile.tackleAggression >= 0.85 || distToBall <= 1.75);
+      (!shielded || distToBall <= 1.2) &&
+      distToBall <= commitRange;
 
     setRole(
       presser,
       aggressiveCommit ? 'TACKLER' : 'PRESSER',
       jockey.target,
-      aggressiveCommit || primary.dist > 5.5,
-      !aggressiveCommit,
+      aggressiveCommit || primary.dist > 5.0,
+      !aggressiveCommit && primary.dist <= 4.5,
       ball,
       aggressiveCommit,
     );
