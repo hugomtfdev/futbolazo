@@ -1,13 +1,20 @@
 import { create } from 'zustand';
 import { type BallStyleId } from '@/engine/renderer/arenaRenderer';
 import {
+  acceptTransferOffer,
   buyRecoverySession,
   completeCareerMatch,
+  completeCupMatch,
+  completeNationalTeamMatch,
+  counterTransferOffer,
   createCareer,
   equipBootsItem,
+  hireAgent,
   interactWithRelationship,
   normalizeCareerState,
   purchaseStoreItem,
+  rejectTransferOffer,
+  requestMarketOffers,
   resolveWeeklyDilemma,
   startNextSeason,
   trainPlayerSkill,
@@ -17,6 +24,10 @@ import {
   type PlayerPosition,
   type SkillKey,
 } from '@/simulation/career';
+import {
+  type AgentTierId,
+  type CounterOfferTerms,
+} from '@/simulation/transfers';
 import { type RelationshipKey } from '@/simulation/careerLife';
 import {
   parseCareerFromJson,
@@ -32,7 +43,9 @@ export type ScreenId =
   | 'create_player'
   | 'sprint1_arena'
   | 'sprint2_match'
-  | 'career_match';
+  | 'career_match'
+  | 'cup_match'
+  | 'national_match';
 
 const LEGACY_CAREER_STORAGE_KEY = 'futbolazo_career_v1';
 const ACTIVE_SLOT_STORAGE_KEY = 'futbolazo_active_slot_v1';
@@ -173,7 +186,21 @@ interface GameStoreState {
     choiceId: string,
   ) => { ok: boolean; outcomeText?: string; reason?: string };
   finishCareerMatch: (outcome: CareerMatchOutcomeInput) => void;
+  finishCupMatch: (outcome: CareerMatchOutcomeInput) => string;
+  finishNationalMatch: (outcome: CareerMatchOutcomeInput) => string;
   advanceNextSeason: () => void;
+  hireAgentAction: (agentId: AgentTierId) => { ok: boolean; reason?: string };
+  scoutMarket: () => { ok: boolean; count: number; reason?: string };
+  counterOffer: (
+    offerId: string,
+    terms: CounterOfferTerms,
+  ) => {
+    ok: boolean;
+    outcome?: 'accepted_terms' | 'countered' | 'withdrawn';
+    message?: string;
+  };
+  acceptOffer: (offerId: string) => { ok: boolean; message?: string };
+  rejectOffer: (offerId: string) => void;
 }
 
 export const useGameStore = create<GameStoreState>((set, get) => {
@@ -338,12 +365,75 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       commitCareer(updated);
       set({ activeScreen: 'home' });
     },
+    finishCupMatch: (outcome) => {
+      const current = get().career;
+      if (!current) {
+        set({ activeScreen: 'home' });
+        return '';
+      }
+      const res = completeCupMatch(current, outcome);
+      commitCareer(res.career);
+      set({ activeScreen: 'home' });
+      return res.summaryMessage;
+    },
+    finishNationalMatch: (outcome) => {
+      const current = get().career;
+      if (!current) {
+        set({ activeScreen: 'home' });
+        return '';
+      }
+      const res = completeNationalTeamMatch(current, outcome);
+      commitCareer(res.career);
+      set({ activeScreen: 'home' });
+      return res.summaryMessage;
+    },
     advanceNextSeason: () => {
       const current = get().career;
       if (!current) return;
       const updated = startNextSeason(current);
       commitCareer(updated);
       set({ activeScreen: 'home' });
+    },
+    hireAgentAction: (agentId) => {
+      const current = get().career;
+      if (!current) return { ok: false, reason: 'Nenhuma carreira ativa.' };
+      const res = hireAgent(current, agentId);
+      if (res.ok) {
+        commitCareer(res.career);
+      }
+      return { ok: res.ok, reason: res.reason };
+    },
+    scoutMarket: () => {
+      const current = get().career;
+      if (!current) return { ok: false, count: 0, reason: 'Nenhuma carreira ativa.' };
+      const res = requestMarketOffers(current);
+      if (res.ok) {
+        commitCareer(res.career);
+      }
+      return { ok: res.ok, count: res.count, reason: res.reason };
+    },
+    counterOffer: (offerId, terms) => {
+      const current = get().career;
+      if (!current) return { ok: false, message: 'Nenhuma carreira ativa.' };
+      const res = counterTransferOffer(current, offerId, terms);
+      if (res.ok) {
+        commitCareer(res.career);
+      }
+      return { ok: res.ok, outcome: res.outcome, message: res.message };
+    },
+    acceptOffer: (offerId) => {
+      const current = get().career;
+      if (!current) return { ok: false, message: 'Nenhuma carreira ativa.' };
+      const res = acceptTransferOffer(current, offerId);
+      if (res.ok) {
+        commitCareer(res.career);
+      }
+      return { ok: res.ok, message: res.message };
+    },
+    rejectOffer: (offerId) => {
+      const current = get().career;
+      if (!current) return;
+      commitCareer(rejectTransferOffer(current, offerId));
     },
   };
 });

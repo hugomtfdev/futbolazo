@@ -4,6 +4,33 @@ Registro cronológico das decisões, entregas e aprendizados da nossa dupla indi
 
 ---
 
+## [2026-12-11] — Sprint 5.3: Copa Nacional (Mata-Mata 16 Clubes) & Convocação para a Seleção Brasileira
+### Entregas Realizadas
+- **Motor Puro da Copa Nacional & Seleção (`src/simulation/cupAndNationalTeam.ts`):**
+  - **Copa Nacional (16 clubes das Séries A–D):** chaveamento mata-mata completo (*Oitavas* na Rod. 5 → *Quartas* na Rod. 12 → *Semifinal* na Rod. 19 → *Grande Final* na Rod. 26), desempate automático por pênaltis, premiações progressivas (`R$ 600` → `R$ 6.000`), simulação dos demais confrontos (inclusive até a final caso o usuário seja eliminado) e troféu `Campeão Copa Nacional (ANO)`.
+  - **Seleção Brasileira (Sub-20 & Principal):** elegibilidade por OVR, idade, fama, média e divisão; convocações automáticas nas Datas FIFA (Rodadas 10 e 22) contra 6 seleções internacionais fictícias com uniformes e estilos próprios (*Albiceleste*, *Celeste Oriental*, *Cafetera*, *La Roja Andina*, *Fúria Ibérica* e *Squadra Azzurra*).
+- **Integração Carreira, Store & Partidas 11v11 (`src/simulation/career.ts`, `src/store/gameStore.ts`, `src/ui/App.tsx`, `src/ui/components/StadiumFrame.tsx`):**
+  - Novas telas `cup_match` e `national_match` reutilizando o motor 11v11 (`QuickMatchScreen`) com escala real da IA da divisão do adversário na Copa e uniforme oficial da Seleção Brasileira (amarelinha `#facc15` + calção azul `#1d4ed8`) nas convocações.
+  - Nova aba **Copa** no dock inferior (com badge dourado de pendências) + banner clicável no Hub Semanal + migração automática de saves antigos em `normalizeCareerState`.
+- **Validação (`tests/simulation/cupAndNationalTeam.test.ts`):** **29/29 suítes, 159/159 testes passando** e `tsc -b && vite build` limpo.
+
+---
+
+## [2026-12-11] — Sprint 5.2: Mercado de Transferências, Agentes & Negociação de Contratos
+### Entregas Realizadas
+- **Motor Puro de Mercado & Negociação (`src/simulation/transfers.ts`):**
+  - **4 Empresários Contratáveis (`AGENTS_CATALOG`):** *Sem Empresário* (`0%`), *Zé Roberto* (`R$ 800`, `5%`, `+8%` teto, `+1` paciência), *Carla Mendes* (`R$ 4.500`, `8%`, `+16%` teto, `+2` paciência, OVR 56+/Fama 28+) e *Dr. Ricardo Silva* (`R$ 15.000`, `10%`, `+25%` teto, `+2` paciência, OVR 68+/Fama 52+, acesso direto à Série A).
+  - **Propostas & Renovação (`generateTransferOffers`):** geração determinística de 2–4 propostas de clubes compatíveis (incluindo divisões acima conforme OVR/fama/agente) + renovação do clube atual no fim da temporada ou último ano de contrato.
+  - **Contraproposta Interativa (`evaluateCounterOffer`):** avalia salário semanal, bônus por gol, luvas e duração frente ao teto secreto do clube + paciência da diretoria (aceita dentro do teto, contra-oferta intermediária com `-1` paciência ou encerra em pedida abusiva).
+- **Integração Carreira, Store & Saves (`src/simulation/career.ts`, `src/store/gameStore.ts`):**
+  - Adicionados `agentId`, `contract` (`seasonsRemaining`, `goalBonus`, `signingBonus`, `releaseClause`), `transferOffers` e `marketScoutUsedWeek` com migração automática de saves antigos em `normalizeCareerState`.
+  - Bônus por gol do contrato somado ao pagamento de cada partida em `completeCareerMatch`; propostas geradas automaticamente na Rodada 15 (janela de meio de temporada) e no encerramento da temporada; assinatura de transferência imediata (mesma divisão ou salto de divisão) e renovação no clube atual.
+- **UI em Tela Cheia (`src/ui/components/StadiumFrame.tsx`, `src/ui/components/TransferNegotiationModal.tsx`, `src/ui/App.tsx`):**
+  - Nova aba **Mercado** no dock inferior (com badge de propostas ativas), exibindo contrato atual, catálogo de empresários, sondagem ativa e modal interativo de negociação com barra de paciência e cálculo de luvas líquidas pós-comissão.
+- **Validação (`tests/simulation/transfers.test.ts`):** **28/28 suítes, 154/154 testes passando** e `tsc -b && vite build` limpo.
+
+---
+
 ## [2026-12-11] — Sprint 5.1: Pirâmide Completa (Série D → C → B → A) & Transição de Temporada
 ### Entregas Realizadas
 - **64 Clubes Brasileiros Fictícios (`src/data/brazilianLeague.ts`):**

@@ -130,7 +130,7 @@
 ## Sprint 5 — Expansão & Polimento Web *(Em andamento)*
 *Objetivo: expandir a carreira até a elite brasileira e polir a experiência Web (empacotamento desktop `.exe` adiado para depois).*
 - [x] **5.1 — Pirâmide Completa de Divisões (Série D → C → B → A) & Transição de Temporada (`brazilianLeague.ts`, `leagueEngine.ts`, `career.ts`, `App.tsx`):** 64 clubes brasileiros fictícios (16 por divisão, OVR 47–90), G4 de acesso e Z4 de rebaixamento, escala real de IA por divisão (`buildPresetProfile(division, style)`), histórico/troféus e botão de avanço para nova temporada
-- [ ] **5.2 — Mercado de Transferências, Agentes & Negociação de Contratos**
-- [ ] **5.3 — Copa Nacional & Convocação para a Seleção**
+- [x] **5.2 — Mercado de Transferências, Agentes & Negociação de Contratos (`transfers.ts`, `career.ts`, `gameStore.ts`, `TransferNegotiationModal.tsx`, `App.tsx`):** 4 empresários contratáveis (comissão + bônus de teto salarial + paciência), contrato detalhado (duração, bônus por gol pago na rodada, multa rescisória), propostas de clubes e renovações nas janelas/sondagem e negociação interativa de contraproposta com paciência da diretoria
+- [x] **5.3 — Copa Nacional & Convocação para a Seleção (`cupAndNationalTeam.ts`, `career.ts`, `gameStore.ts`, `StadiumFrame.tsx`, `App.tsx`):** mata-mata de 16 clubes (Oitavas → Quartas → Semifinal → Final misturando Séries A–D, decisão por pênaltis em empate, premiações e troféu `Campeão Copa Nacional`) + convocações em Datas FIFA (Sub-20 e Seleção Brasileira Principal vestindo a amarelinha em campo contra seleções internacionais)
 - [ ] **5.4 — Áudio Completo (Torcida, Apitos, Efeitos de UI) & Polimento Visual**
 - [ ] *(Adiado)* Empacotamento Desktop Windows (`.exe`) via Tauri ou Electron

@@ -2,6 +2,8 @@ import { type ReactNode } from 'react';
 import {
   ArrowRight,
   Award,
+  Briefcase,
+  Flag,
   Home,
   HelpCircle,
   ShoppingBag,
@@ -10,7 +12,14 @@ import {
   Zap,
 } from 'lucide-react';
 
-export type MenuTabId = 'perfil' | 'liga' | 'habilidades' | 'relacoes' | 'loja';
+export type MenuTabId =
+  | 'perfil'
+  | 'liga'
+  | 'copa'
+  | 'habilidades'
+  | 'relacoes'
+  | 'loja'
+  | 'mercado';
 
 interface StadiumFrameProps {
   version: string;
@@ -24,6 +33,8 @@ interface StadiumFrameProps {
   energyPct?: number;
   seasonLabel?: string;
   roundLabel?: string;
+  marketOffersCount?: number;
+  cupAlertsCount?: number;
   hideNavigation?: boolean;
   children: ReactNode;
 }
@@ -45,6 +56,8 @@ export function StadiumFrame({
   energyPct = 100,
   seasonLabel = 'Ano 1',
   roundLabel = 'Pré-Temp.',
+  marketOffersCount = 0,
+  cupAlertsCount = 0,
   hideNavigation = false,
   children,
 }: StadiumFrameProps) {
@@ -135,13 +148,30 @@ export function StadiumFrame({
               <button
                 type="button"
                 onClick={() => onSelectTab('liga')}
-                title="Série D — Liga Brasileira Fictícia"
+                title="Liga Brasileira (Séries D → A)"
                 className={`nss-btn flex h-10 items-center gap-1.5 rounded px-3.5 text-sm font-extrabold text-[#1f2937] ${
                   activeTab === 'liga' ? 'nss-btn-active' : ''
                 }`}
               >
                 <Trophy className="h-4 w-4 text-[#d97706]" />
                 <span className="hidden sm:inline">Ligas</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onSelectTab('copa')}
+                title="Copa Nacional & Seleção Brasileira"
+                className={`nss-btn relative flex h-10 items-center gap-1.5 rounded px-3.5 text-sm font-extrabold text-[#1f2937] ${
+                  activeTab === 'copa' ? 'nss-btn-active' : ''
+                }`}
+              >
+                <Flag className="h-4 w-4 text-[#15803d]" />
+                <span className="hidden sm:inline">Copa</span>
+                {cupAlertsCount > 0 && (
+                  <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#eab308] px-1 text-[10px] font-black text-[#111827]">
+                    {cupAlertsCount}
+                  </span>
+                )}
               </button>
 
               <button
@@ -178,6 +208,23 @@ export function StadiumFrame({
               >
                 <ShoppingBag className="h-4 w-4 text-[#ea580c]" />
                 <span className="hidden sm:inline">Loja</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onSelectTab('mercado')}
+                title="Mercado de Transferências, Empresários & Contratos"
+                className={`nss-btn relative flex h-10 items-center gap-1.5 rounded px-3.5 text-sm font-extrabold text-[#1f2937] ${
+                  activeTab === 'mercado' ? 'nss-btn-active' : ''
+                }`}
+              >
+                <Briefcase className="h-4 w-4 text-[#0284c7]" />
+                <span className="hidden sm:inline">Mercado</span>
+                {marketOffersCount > 0 && (
+                  <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#16a34a] px-1 text-[10px] font-black text-white">
+                    {marketOffersCount}
+                  </span>
+                )}
               </button>
             </>
           )}

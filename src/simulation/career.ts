@@ -29,6 +29,28 @@ import {
   getDilemmaById,
   pickWeeklyDilemma,
 } from '@/simulation/dilemmas';
+import {
+  computeNetSigningBonus,
+  createInitialContract,
+  evaluateCounterOffer,
+  generateTransferOffers,
+  getAgentById,
+  isTransferWindowOpen,
+  type AgentTierId,
+  type CounterOfferTerms,
+  type PlayerContract,
+  type TransferOffer,
+} from '@/simulation/transfers';
+import {
+  advanceCupIfUserEliminated,
+  createInitialNationalTeamState,
+  createNationalCup,
+  CUP_STAGE_LABELS,
+  maybeGenerateNationalCallUp,
+  resolveCupStageWithUserResult,
+  type NationalCupState,
+  type NationalTeamState,
+} from '@/simulation/cupAndNationalTeam';
 
 /**
  * Sprint 3.2/3.3 — Modelo puro de Carreira (zero DOM, zero Canvas).
@@ -96,6 +118,8 @@ export interface CareerPlayer {
   relationships: CareerRelationships;
   inventory: string[];
   equippedBootsId: string | null;
+  agentId: AgentTierId;
+  contract: PlayerContract;
   trophies: string[];
   careerHistory: SeasonHistoryRecord[];
   seasonStats: CareerSeasonStats;
@@ -126,6 +150,10 @@ export interface CareerState {
   lastDilemmaId: string | null;
   lastDilemmaOutcome: string | null;
   lastMatchSummary: CareerMatchPostSummary | null;
+  transferOffers: TransferOffer[];
+  marketScoutUsedWeek: number;
+  cup: NationalCupState;
+  nationalTeam: NationalTeamState;
 }
 
 export const SKILL_ORDER: readonly SkillKey[] = [
@@ -283,6 +311,8 @@ export function createCareer(input: {
       relationships: createInitialRelationships(),
       inventory: [],
       equippedBootsId: null,
+      agentId: 'none',
+      contract: createInitialContract('D', 450),
       trophies: [],
       careerHistory: [],
       seasonStats: {
@@ -304,11 +334,17 @@ export function createCareer(input: {
     lastDilemmaId: null,
     lastDilemmaOutcome: null,
     lastMatchSummary: null,
+    transferOffers: [],
+    marketScoutUsedWeek: -10,
+    cup: createNationalCup(2026, club.id, (input.seed ?? 2026) * 17),
+    nationalTeam: createInitialNationalTeamState(),
   };
 }
 
-/** Migra saves antigos da Sprint 3 garantindo todos os campos da Sprint 4. */
+/** Migra saves antigos da Sprint 3/4/5.1/5.2 garantindo todos os campos atuais. */
 export function normalizeCareerState(raw: CareerState): CareerState {
+  const division = raw.season?.division ?? 'D';
+  const seasonYear = raw.season?.seasonYear ?? 2026;
   return {
     ...raw,
     socialActionsThisWeek: raw.socialActionsThisWeek ?? 0,
@@ -316,12 +352,20 @@ export function normalizeCareerState(raw: CareerState): CareerState {
       raw.activeDilemmaId === undefined ? null : raw.activeDilemmaId,
     lastDilemmaId: raw.lastDilemmaId ?? null,
     lastDilemmaOutcome: raw.lastDilemmaOutcome ?? null,
+    transferOffers: Array.isArray(raw.transferOffers) ? raw.transferOffers : [],
+    marketScoutUsedWeek: raw.marketScoutUsedWeek ?? -10,
+    cup: raw.cup ?? createNationalCup(seasonYear, raw.player.clubId),
+    nationalTeam: raw.nationalTeam ?? createInitialNationalTeamState(),
     player: {
       ...raw.player,
       lifestylePct: raw.player.lifestylePct ?? 20,
       relationships: raw.player.relationships ?? createInitialRelationships(),
       inventory: Array.isArray(raw.player.inventory) ? raw.player.inventory : [],
       equippedBootsId: raw.player.equippedBootsId ?? null,
+      agentId: raw.player.agentId ?? 'none',
+      contract:
+        raw.player.contract ??
+        createInitialContract(division, raw.player.weeklyWage),
       trophies: Array.isArray(raw.player.trophies) ? raw.player.trophies : [],
       careerHistory: Array.isArray(raw.player.careerHistory)
         ? raw.player.careerHistory
@@ -531,8 +575,10 @@ export function completeCareerMatch(
         ? 'D'
         : 'E';
 
+  const contractGoalBonus = clampedUserGoals * (player.contract?.goalBonus ?? 0);
   const bonusEarned =
     clampedUserGoals * 200 +
+    contractGoalBonus +
     Math.max(0, input.userAssists) * 120 +
     (outcome === 'V' ? 250 : outcome === 'E' ? 80 : 0) +
     (input.userRating >= 7.5 ? 150 : 0);
@@ -585,30 +631,73 @@ export function completeCareerMatch(
 
   // Desgaste da partida + descanso até a semana seguinte
   const nextEnergy = Math.max(55, Math.min(100, player.energy - 18 + 38));
+  const nextWeek = career.week + 1;
+  const updatedPlayer: CareerPlayer = {
+    ...player,
+    energy: nextEnergy,
+    money: player.money + wageEarned + bonusEarned + sponsorBonus,
+    fame: Math.max(1, Math.min(100, player.fame + fameDelta)),
+    happiness: Math.max(10, Math.min(100, player.happiness + happinessDelta)),
+    relationships: nextRelationships,
+    seasonStats: nextStats,
+  };
+
+  // Gera propostas automaticamente na abertura da janela de meio de temporada (Rodada 15) ou no fim da temporada
+  let nextOffers = career.transferOffers ?? [];
+  if (nextSeason.finished || nextSeason.currentRound === 15) {
+    nextOffers = generateTransferOffers({
+      player: updatedPlayer,
+      currentDivision: nextSeason.division,
+      agentId: updatedPlayer.agentId ?? 'none',
+      week: nextWeek,
+      seasonYear: nextSeason.seasonYear,
+      seasonFinished: nextSeason.finished,
+    });
+  } else if (!isTransferWindowOpen(nextSeason.currentRound, false)) {
+    // Mantém apenas ofertas ainda ativas se estiverem recentes
+    nextOffers = nextOffers.filter(
+      (o) =>
+        (o.status === 'pending' || o.status === 'negotiating') &&
+        nextWeek - o.createdWeek <= 4,
+    );
+  }
+
+  const baseCup = career.cup ?? createNationalCup(nextSeason.seasonYear, updatedPlayer.clubId);
+  const nextCup = advanceCupIfUserEliminated(
+    baseCup,
+    nextSeason.currentRound,
+    nextSeason.finished,
+  );
+  const nextNationalTeam = maybeGenerateNationalCallUp({
+    state: career.nationalTeam ?? createInitialNationalTeamState(),
+    seasonYear: nextSeason.seasonYear,
+    leagueRound: nextSeason.currentRound,
+    age: updatedPlayer.age,
+    overall: computeOverall(updatedPlayer.skills),
+    fame: updatedPlayer.fame,
+    avgRating: computeAverageRating(updatedPlayer.seasonStats),
+    division: nextSeason.division,
+  });
 
   return {
-    player: {
-      ...player,
-      energy: nextEnergy,
-      money: player.money + wageEarned + bonusEarned + sponsorBonus,
-      fame: Math.max(1, Math.min(100, player.fame + fameDelta)),
-      happiness: Math.max(10, Math.min(100, player.happiness + happinessDelta)),
-      relationships: nextRelationships,
-      seasonStats: nextStats,
-    },
+    player: updatedPlayer,
     season: nextSeason,
-    week: career.week + 1,
+    week: nextWeek,
     trainedThisWeek: 0,
     socialActionsThisWeek: 0,
     activeDilemmaId: nextSeason.finished
       ? null
       : pickWeeklyDilemma(
-          career.week + 1,
+          nextWeek,
           fixture.round * 31 + player.age,
           career.lastDilemmaId ?? career.activeDilemmaId,
         ).id,
     lastDilemmaId: career.lastDilemmaId ?? career.activeDilemmaId,
     lastDilemmaOutcome: null,
+    transferOffers: nextOffers,
+    marketScoutUsedWeek: career.marketScoutUsedWeek ?? -10,
+    cup: nextCup,
+    nationalTeam: nextNationalTeam,
     lastMatchSummary: {
       round: fixture.round,
       homeClubId: fixture.homeClubId,
@@ -874,6 +963,16 @@ export function startNextSeason(
   // Garante existência do clube alvo
   const clubExists = getClubById(nextClubId, ALL_CLUBS);
   const safeClubId = clubExists ? nextClubId : nextRoster[0].id;
+  const currentContract =
+    player.contract ?? createInitialContract(season.division, player.weeklyWage);
+  const nextContract: PlayerContract =
+    targetClubId && targetClubId !== player.clubId
+      ? currentContract
+      : {
+          ...currentContract,
+          seasonsRemaining: Math.max(0, currentContract.seasonsRemaining - 1),
+          releaseClause: Math.max(computeMarketValue(player) * 2, nextWage * 140),
+        };
 
   return {
     player: {
@@ -883,6 +982,7 @@ export function startNextSeason(
       energy: 100,
       money: player.money + titleBonus,
       weeklyWage: nextWage,
+      contract: nextContract,
       fame: Math.max(
         1,
         Math.min(
@@ -918,5 +1018,448 @@ export function startNextSeason(
     lastDilemmaId: career.lastDilemmaId,
     lastDilemmaOutcome: null,
     lastMatchSummary: null,
+    transferOffers: [],
+    marketScoutUsedWeek: -10,
+    cup: createNationalCup(nextYear, safeClubId, nextYear * 911),
+    nationalTeam: {
+      ...(career.nationalTeam ?? createInitialNationalTeamState()),
+      lastCallUpRound: 0,
+      pendingCallUp: null,
+    },
+  };
+}
+
+/**
+ * Sprint 5.2 — Contrata ou troca de empresário (Agente).
+ */
+export function hireAgent(
+  career: CareerState,
+  agentId: AgentTierId,
+): { career: CareerState; ok: boolean; reason?: string } {
+  const agent = getAgentById(agentId);
+  if (career.player.agentId === agent.id) {
+    return { career, ok: false, reason: 'Este já é o seu empresário atual.' };
+  }
+  const ovr = computeOverall(career.player.skills);
+  if (ovr < agent.minOvr && career.player.fame < agent.minFame) {
+    return {
+      career,
+      ok: false,
+      reason: `Requer OVR ${agent.minOvr}+ ou Fama ${agent.minFame}+ para assinar com ${agent.name}.`,
+    };
+  }
+  if (career.player.money < agent.hireCost) {
+    return {
+      career,
+      ok: false,
+      reason: `Saldo insuficiente (precisa de ${formatBrl(agent.hireCost)}).`,
+    };
+  }
+
+  return {
+    ok: true,
+    career: {
+      ...career,
+      player: {
+        ...career.player,
+        money: career.player.money - agent.hireCost,
+        agentId: agent.id,
+      },
+    },
+  };
+}
+
+/**
+ * Pede ao agente para sondar clubes e gerar propostas atualizadas no mercado.
+ */
+export function requestMarketOffers(career: CareerState): {
+  career: CareerState;
+  ok: boolean;
+  count: number;
+  reason?: string;
+} {
+  const windowOpen = isTransferWindowOpen(
+    career.season.currentRound,
+    career.season.finished,
+  );
+  const cooldown = windowOpen ? 1 : 4;
+  const elapsed = career.week - (career.marketScoutUsedWeek ?? -10);
+
+  if (elapsed < cooldown) {
+    const wait = cooldown - elapsed;
+    return {
+      career,
+      ok: false,
+      count: 0,
+      reason: `Aguarde ${wait} semana${wait > 1 ? 's' : ''} para nova sondagem no mercado.`,
+    };
+  }
+
+  const offers = generateTransferOffers({
+    player: career.player,
+    currentDivision: career.season.division,
+    agentId: career.player.agentId ?? 'none',
+    week: career.week,
+    seasonYear: career.season.seasonYear,
+    seasonFinished: career.season.finished,
+    seedOffset: career.week * 7 + (career.transferOffers?.length ?? 0),
+  });
+
+  return {
+    ok: true,
+    count: offers.length,
+    career: {
+      ...career,
+      transferOffers: offers,
+      marketScoutUsedWeek: career.week,
+    },
+  };
+}
+
+/**
+ * Envia uma contraproposta salarial/luvas/bônus para um clube em negociação.
+ */
+export function counterTransferOffer(
+  career: CareerState,
+  offerId: string,
+  terms: CounterOfferTerms,
+): {
+  career: CareerState;
+  ok: boolean;
+  outcome?: 'accepted_terms' | 'countered' | 'withdrawn';
+  message?: string;
+} {
+  const offers = career.transferOffers ?? [];
+  const idx = offers.findIndex((o) => o.id === offerId);
+  if (idx < 0) {
+    return { career, ok: false, message: 'Proposta não encontrada.' };
+  }
+  const current = offers[idx];
+  if (
+    current.status === 'withdrawn' ||
+    current.status === 'rejected' ||
+    current.status === 'accepted'
+  ) {
+    return { career, ok: false, message: 'Esta negociação já foi encerrada.' };
+  }
+
+  const evalRes = evaluateCounterOffer(current, terms);
+  const nextOffers = offers.map((o, i) => (i === idx ? evalRes.offer : o));
+
+  return {
+    ok: true,
+    outcome: evalRes.outcome,
+    message: evalRes.offer.lastClubResponse,
+    career: {
+      ...career,
+      transferOffers: nextOffers,
+    },
+  };
+}
+
+/**
+ * Recusa uma proposta de transferência ou renovação.
+ */
+export function rejectTransferOffer(
+  career: CareerState,
+  offerId: string,
+): CareerState {
+  const offers = career.transferOffers ?? [];
+  return {
+    ...career,
+    transferOffers: offers.map((o) =>
+      o.id === offerId
+        ? {
+            ...o,
+            status: 'rejected',
+            lastClubResponse: 'Você recusou esta proposta.',
+          }
+        : o,
+    ),
+  };
+}
+
+/**
+ * Aceita e assina uma proposta (renovação no clube atual ou transferência para novo clube/divisão).
+ */
+export function acceptTransferOffer(
+  career: CareerState,
+  offerId: string,
+): {
+  career: CareerState;
+  ok: boolean;
+  message?: string;
+} {
+  const offers = career.transferOffers ?? [];
+  const offer = offers.find((o) => o.id === offerId);
+  if (!offer) {
+    return { career, ok: false, message: 'Proposta não encontrada.' };
+  }
+  if (offer.status === 'withdrawn' || offer.status === 'rejected' || offer.status === 'accepted') {
+    return { career, ok: false, message: 'Esta proposta não está mais disponível.' };
+  }
+
+  const { net: netSigning, commission } = computeNetSigningBonus(
+    offer.offeredSigningBonus,
+    career.player.agentId ?? 'none',
+  );
+  const nextContract: PlayerContract = {
+    seasonsRemaining: offer.contractSeasons,
+    goalBonus: offer.offeredGoalBonus,
+    signingBonus: offer.offeredSigningBonus,
+    releaseClause: Math.max(
+      computeMarketValue(career.player) * 2,
+      offer.offeredWage * 160,
+    ),
+  };
+  const rel = career.player.relationships ?? createInitialRelationships();
+
+  // 1. Renovação com o clube atual
+  if (offer.isRenewal) {
+    const nextOffers = offers.map((o) =>
+      o.id === offerId
+        ? { ...o, status: 'accepted' as const, lastClubResponse: 'Contrato renovado com sucesso!' }
+        : o,
+    );
+    return {
+      ok: true,
+      message: `Contrato renovado com ${offer.clubName}! ${formatBrl(offer.offeredWage)}/sem + ${formatBrl(netSigning)} de luvas${commission > 0 ? ` (${formatBrl(commission)} comissão)` : ''}.`,
+      career: {
+        ...career,
+        transferOffers: nextOffers,
+        player: {
+          ...career.player,
+          weeklyWage: offer.offeredWage,
+          money: career.player.money + netSigning,
+          contract: nextContract,
+          happiness: Math.min(100, career.player.happiness + 8),
+          relationships: {
+            ...rel,
+            coach: Math.min(100, rel.coach + 6),
+            fans: Math.min(100, rel.fans + 8),
+          },
+        },
+      },
+    };
+  }
+
+  // 2. Transferência para outro clube no fim da temporada -> já abre a nova temporada no novo clube/divisão!
+  if (career.season.finished) {
+    const prepared: CareerState = {
+      ...career,
+      player: {
+        ...career.player,
+        weeklyWage: offer.offeredWage,
+        money: career.player.money + netSigning,
+        contract: nextContract,
+        fame: Math.min(100, career.player.fame + 4),
+        happiness: Math.min(100, career.player.happiness + 10),
+        relationships: {
+          ...rel,
+          coach: 58,
+          teammates: 55,
+          fans: 52,
+        },
+      },
+    };
+    const nextCareer = startNextSeason(prepared, offer.clubId, offer.division);
+    return {
+      ok: true,
+      message: `Transferência fechada! Bem-vindo ao ${offer.clubName} (${DIVISION_META[offer.division].shortName}) por ${formatBrl(offer.offeredWage)}/sem + ${formatBrl(netSigning)} de luvas.`,
+      career: {
+        ...nextCareer,
+        player: {
+          ...nextCareer.player,
+          weeklyWage: offer.offeredWage,
+          contract: nextContract,
+        },
+      },
+    };
+  }
+
+  // 3. Transferência durante a temporada
+  const sameDivisionAndInLeague =
+    offer.division === career.season.division &&
+    Boolean(career.season.clubIds?.includes(offer.clubId));
+
+  const nextSeason = sameDivisionAndInLeague
+    ? career.season
+    : createLeagueSeason(
+        buildDivisionRosterWithClub(offer.division, offer.clubId),
+        career.season.seasonYear,
+        career.season.seasonYear * 173 + career.week,
+        offer.division,
+      );
+
+  return {
+    ok: true,
+    message: `Transferência imediata para o ${offer.clubName} (${DIVISION_META[offer.division].shortName})! Salário: ${formatBrl(offer.offeredWage)}/sem + ${formatBrl(netSigning)} de luvas.`,
+    career: {
+      ...career,
+      season: nextSeason,
+      transferOffers: [],
+      player: {
+        ...career.player,
+        clubId: offer.clubId,
+        weeklyWage: offer.offeredWage,
+        money: career.player.money + netSigning,
+        contract: nextContract,
+        fame: Math.min(100, career.player.fame + 4),
+        happiness: Math.min(100, career.player.happiness + 10),
+        relationships: {
+          ...rel,
+          coach: 58,
+          teammates: 55,
+          fans: 52,
+        },
+        seasonStats: sameDivisionAndInLeague
+          ? career.player.seasonStats
+          : {
+              matchesPlayed: 0,
+              goals: 0,
+              assists: 0,
+              ratingSum: 0,
+              bestRating: 6.0,
+              wins: 0,
+              draws: 0,
+              losses: 0,
+            },
+      },
+    },
+  };
+}
+
+/**
+ * Sprint 5.3 — Conclui partida oficial da Copa Nacional (mata-mata).
+ */
+export function completeCupMatch(
+  career: CareerState,
+  input: CareerMatchOutcomeInput,
+): { career: CareerState; summaryMessage: string } {
+  const currentCup =
+    career.cup ?? createNationalCup(career.season.seasonYear, career.player.clubId);
+  const stageLabel = CUP_STAGE_LABELS[currentCup.currentStage];
+
+  const resolved = resolveCupStageWithUserResult(
+    currentCup,
+    input.fixtureId,
+    career.player.clubId,
+    {
+      homeGoals: input.homeGoals,
+      awayGoals: input.awayGoals,
+      userGoals: input.userGoals,
+      userAssists: input.userAssists,
+    },
+  );
+
+  const contractGoalBonus =
+    Math.max(0, input.userGoals) * (career.player.contract?.goalBonus ?? 0);
+  const totalEarned = resolved.prizeMoney + contractGoalBonus;
+  const rel = career.player.relationships ?? createInitialRelationships();
+  const clampRel = (v: number) => Math.max(0, Math.min(100, Math.round(v)));
+
+  const nextTrophies = [...(career.player.trophies ?? [])];
+  if (resolved.becameChampion) {
+    nextTrophies.push(`Campeão Copa Nacional (${career.season.seasonYear})`);
+  }
+
+  const penLabel = resolved.penalties
+    ? ` (${resolved.penalties.home}×${resolved.penalties.away} pên.)`
+    : '';
+  const summaryMessage = resolved.becameChampion
+    ? `🏆 CAMPEÃO DA COPA NACIONAL! Placar ${input.homeGoals}×${input.awayGoals}${penLabel} • Prêmio ${formatBrl(totalEarned)}!`
+    : resolved.userWon
+      ? `Classificado na Copa Nacional (${stageLabel}: ${input.homeGoals}×${input.awayGoals}${penLabel})! +${formatBrl(totalEarned)}`
+      : `Eliminado nas ${stageLabel} (${input.homeGoals}×${input.awayGoals}${penLabel}). +${formatBrl(totalEarned)}`;
+
+  return {
+    summaryMessage,
+    career: {
+      ...career,
+      cup: resolved.cup,
+      player: {
+        ...career.player,
+        money: career.player.money + totalEarned,
+        energy: Math.max(45, career.player.energy - 14),
+        fame: Math.max(
+          1,
+          Math.min(
+            100,
+            career.player.fame +
+              (resolved.becameChampion ? 12 : resolved.userWon ? 4 : -1) +
+              Math.max(0, input.userGoals),
+          ),
+        ),
+        happiness: Math.max(
+          15,
+          Math.min(
+            100,
+            career.player.happiness +
+              (resolved.becameChampion ? 14 : resolved.userWon ? 5 : -5),
+          ),
+        ),
+        trophies: nextTrophies,
+        relationships: {
+          ...rel,
+          coach: clampRel(rel.coach + (resolved.userWon ? 4 : -2)),
+          fans: clampRel(
+            rel.fans + (resolved.becameChampion ? 12 : resolved.userWon ? 5 : -3),
+          ),
+        },
+      },
+    },
+  };
+}
+
+/**
+ * Sprint 5.3 — Conclui partida oficial pela Seleção Brasileira (Sub-20 ou Principal).
+ */
+export function completeNationalTeamMatch(
+  career: CareerState,
+  input: CareerMatchOutcomeInput,
+): { career: CareerState; summaryMessage: string } {
+  const nat = career.nationalTeam ?? createInitialNationalTeamState();
+  const callUp = nat.pendingCallUp;
+  if (!callUp) {
+    return { career, summaryMessage: 'Nenhuma convocação ativa.' };
+  }
+
+  const won = input.homeGoals > input.awayGoals;
+  const draw = input.homeGoals === input.awayGoals;
+  const isPrincipal = callUp.squadLevel === 'principal';
+  const prize =
+    (isPrincipal ? 3_500 : 1_200) +
+    Math.max(0, input.userGoals) * (isPrincipal ? 500 : 200);
+  const fameGain =
+    (isPrincipal ? 8 : 4) + (won ? 2 : 0) + Math.max(0, input.userGoals);
+  const rel = career.player.relationships ?? createInitialRelationships();
+
+  const summaryMessage = `🇧🇷 Seleção ${isPrincipal ? 'Principal' : 'Sub-20'}: BRA ${input.homeGoals}×${input.awayGoals} ${callUp.opponent.shortName} • Nota ${input.userRating.toFixed(1)} • +${formatBrl(prize)} e +${fameGain} Fama!`;
+
+  return {
+    summaryMessage,
+    career: {
+      ...career,
+      nationalTeam: {
+        ...nat,
+        caps: nat.caps + 1,
+        goals: nat.goals + Math.max(0, input.userGoals),
+        assists: nat.assists + Math.max(0, input.userAssists),
+        wins: nat.wins + (won ? 1 : 0),
+        pendingCallUp: null,
+      },
+      player: {
+        ...career.player,
+        money: career.player.money + prize,
+        energy: Math.max(50, career.player.energy - 12),
+        fame: Math.min(100, career.player.fame + fameGain),
+        happiness: Math.min(100, career.player.happiness + (won ? 10 : draw ? 5 : 2)),
+        relationships: {
+          ...rel,
+          fans: Math.min(100, rel.fans + (won ? 6 : 3)),
+          sponsor: Math.min(100, rel.sponsor + (isPrincipal ? 8 : 4)),
+        },
+      },
+    },
   };
 }
