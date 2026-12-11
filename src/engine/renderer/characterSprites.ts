@@ -33,6 +33,21 @@ export const KIT_PLAYER_TRAINING: KitPalette = {
   boots: '#181c24',
 };
 
+/** Uniforme dourado/grafite exclusivo do Atleta de Teste OVR 99 na Arena */
+export const KIT_TEST_PLAYER_99: KitPalette = {
+  id: 'test-player-99',
+  outline: '#090d14',
+  hair: '#e2e8f0',
+  skin: '#e0a679',
+  skinShadow: '#b87d50',
+  jersey: '#111827',
+  jerseyShadow: '#030712',
+  trim: '#facc15',
+  shorts: '#facc15',
+  socks: '#111827',
+  boots: '#facc15',
+};
+
 export const KIT_GOALKEEPER: KitPalette = {
   id: 'gk-sky',
   outline: '#14181f',

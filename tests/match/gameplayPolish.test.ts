@@ -6,6 +6,8 @@ import {
   buildPassParams,
   buildShotParams,
   createPlayer,
+  MAXED_TEST_PLAYER_SKILLS,
+  stepPlayer,
 } from '@/engine/match/player';
 import { createGoalkeeper, GK_CONSTANTS, stepGoalkeeper } from '@/engine/ai/goalkeeper';
 import { createMatchFieldActors } from '@/engine/ai/formations';
@@ -239,5 +241,54 @@ describe('Polimento de Gameplay — Carrinhos IA, Faltas (BallImpact), Goleiro A
     };
     expect(shouldAttemptSmartSlideTackle({ ...mediumRange, tackleAggression: 0.6 })).toBe(false);
     expect(shouldAttemptSmartSlideTackle({ ...mediumRange, tackleAggression: 1.25 })).toBe(true);
+  });
+
+  it('atleta maximizado de teste (OVR 99) supera novato em velocidade de condução, chute, passe e curva', () => {
+    expect(MAXED_TEST_PLAYER_SKILLS).toEqual({
+      pace: 99,
+      curve: 99,
+      passing: 99,
+      shooting: 99,
+      dribbling: 99,
+    });
+
+    const rookie = createPlayer(24, 30);
+    rookie.skills = { pace: 46, curve: 42, passing: 46, shooting: 46, dribbling: 45 };
+    rookie.hasBall = true;
+
+    const legend = createPlayer(24, 30);
+    legend.skills = { ...MAXED_TEST_PLAYER_SKILLS };
+    legend.hasBall = true;
+
+    const rookieBall = createBall(24, 29.4);
+    const legendBall = createBall(24, 29.4);
+
+    for (let i = 0; i < 30; i++) {
+      const input = {
+        moveX: 0,
+        moveY: -1,
+        sprint: true,
+        aimWorld: { x: PITCH.centerX, y: 0 },
+        chargingShot: false,
+        releaseShot: false,
+        quickPass: false,
+        curveSetting: 0,
+      };
+      stepPlayer(rookie, rookieBall, input, 1 / 60);
+      stepPlayer(legend, legendBall, input, 1 / 60);
+    }
+
+    expect(Math.hypot(legend.vx, legend.vy)).toBeGreaterThan(
+      Math.hypot(rookie.vx, rookie.vy) + 0.5,
+    );
+
+    const rookiePass = buildPassParams(rookie, { x: 40, y: 20 }, 0, 0.7);
+    const legendPass = buildPassParams(legend, { x: 40, y: 20 }, 0, 0.7);
+    expect(legendPass.speed).toBeGreaterThan(rookiePass.speed);
+
+    const rookieShot = buildShotParams(rookie, { x: PITCH.centerX + 2, y: 0 }, 0.8, 0, 'finesse');
+    const legendShot = buildShotParams(legend, { x: PITCH.centerX + 2, y: 0 }, 0.8, 0, 'finesse');
+    expect(legendShot.speed).toBeGreaterThan(rookieShot.speed);
+    expect(legendShot.spin).toBeGreaterThan(rookieShot.spin * 1.8);
   });
 });

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { RotateCcw, Trophy, Volume2, VolumeX } from 'lucide-react';
+import { RotateCcw, Sparkles, Trophy, Volume2, VolumeX } from 'lucide-react';
+import { DEFAULT_PLAYER_SKILLS } from '@/engine/match/player';
 import { BallImpactPicker } from '@/ui/components/BallImpactPicker';
 import {
   TrainingArenaEngine,
@@ -27,6 +28,8 @@ const INITIAL_HUD: ArenaHudSnapshot = {
   ballSpeedKmh: 0,
   drill: 'freeplay',
   muted: false,
+  maxedTestPlayer: false,
+  activeSkills: { ...DEFAULT_PLAYER_SKILLS },
 };
 
 const DRILL_LABELS: Array<{ id: TrainingDrill; keyNum: string; label: string }> = [
@@ -102,17 +105,44 @@ export function TrainingArenaScreen({ onExit, config }: TrainingArenaScreenProps
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 rounded border border-black/40 bg-[#1a1f24]/85 px-2.5 py-1 text-xs font-bold text-white shadow-lg">
-            <Trophy className="h-4 w-4 text-[#facc15]" />
-            <span>{currentDrillName}</span>
-            <span className="ml-1 text-[11px] text-slate-300 tabular-nums">
-              ({hud.shots} chutes)
-            </span>
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-1.5 rounded border border-black/40 bg-[#1a1f24]/85 px-2.5 py-1 text-xs font-bold text-white shadow-lg">
+              <Trophy className="h-4 w-4 text-[#facc15]" />
+              <span>{currentDrillName}</span>
+              <span className="ml-1 text-[11px] text-slate-300 tabular-nums">
+                ({hud.shots} chutes)
+              </span>
+            </div>
+            <div
+              className={`rounded border px-2 py-0.5 text-[10px] font-black tracking-wide shadow ${
+                hud.maxedTestPlayer
+                  ? 'border-[#facc15]/70 bg-[#2b2207]/92 text-[#fde047]'
+                  : 'border-black/40 bg-[#1a1f24]/82 text-slate-300'
+              }`}
+            >
+              {hud.maxedTestPlayer ? 'MODO TESTE #99 • ' : 'ATRIBUTOS • '}
+              VEL {hud.activeSkills.pace} · CUR {hud.activeSkills.curve} · PAS{' '}
+              {hud.activeSkills.passing} · CHU {hud.activeSkills.shooting} · DRB{' '}
+              {hud.activeSkills.dribbling}
+            </div>
           </div>
         </div>
 
-        {/* Barra direita: Modos de treino + Reset + Som + Menu */}
+        {/* Barra direita: Atleta Teste 99 + Modos de treino + Reset + Som + Menu */}
         <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => engineRef.current?.toggleTestPlayer()}
+            title="Alternar entre seu atleta e um jogador de teste OVR 99 com fôlego infinito (Tecla T)"
+            className={`flex cursor-pointer items-center gap-1 rounded border px-2.5 py-1 text-xs font-black shadow-lg transition ${
+              hud.maxedTestPlayer
+                ? 'border-[#facc15] bg-[#facc15] text-[#111827]'
+                : 'border-[#3c444f] bg-[#1a1f24]/88 text-[#fde047] hover:bg-[#242c37]'
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            {hud.maxedTestPlayer ? 'Teste OVR 99: ON (T)' : 'Teste OVR 99 (T)'}
+          </button>
           <div className="flex overflow-hidden rounded border border-[#3c444f] bg-[#1a1f24]/85 p-0.5 shadow-lg">
             {DRILL_LABELS.map((item) => {
               const active = hud.drill === item.id;
@@ -235,6 +265,7 @@ export function TrainingArenaScreen({ onExit, config }: TrainingArenaScreenProps
           <span className="font-extrabold text-[#38bdf8]">Dir.</span> Passe ·{' '}
           <span className="font-extrabold text-[#c084fc]">X</span> Lob ·{' '}
           <span className="font-extrabold text-white">Espaço</span> Drible ·{' '}
+          <span className="font-extrabold text-[#facc15]">T</span> Teste 99 ·{' '}
           <span className="font-extrabold text-white">R</span> Reset
         </div>
       </div>

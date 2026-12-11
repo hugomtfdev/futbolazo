@@ -32,6 +32,15 @@ export const DEFAULT_PLAYER_SKILLS: PlayerSkillAttributes = {
   dribbling: 65,
 };
 
+/** Atributos maximizados (99) usados exclusivamente no modo de teste da Arena de Treino */
+export const MAXED_TEST_PLAYER_SKILLS: PlayerSkillAttributes = {
+  pace: 99,
+  curve: 99,
+  passing: 99,
+  shooting: 99,
+  dribbling: 99,
+};
+
 /**
  * Ponto de impacto clicado na bola 2D (Faltas / Pênaltis):
  * - `x`: -1 (esquerda da bola -> curva p/ direita) .. +1 (direita da bola -> curva p/ esquerda)
@@ -703,13 +712,13 @@ export function stepPlayer(
     player.vy *= drag;
   } else {
     const paceNorm = Math.max(0, Math.min(1, (player.skills?.pace ?? 65) / 99));
+    const dribbleNorm = Math.max(0, Math.min(1, (player.skills?.dribbling ?? 65) / 99));
     const paceMult = 0.94 + paceNorm * 0.12;
+    const dribbleFactor = 0.88 + dribbleNorm * 0.08;
     const baseMax =
       (canSprint ? PLAYER_CONSTANTS.SPRINT_SPEED : PLAYER_CONSTANTS.BASE_SPEED) *
       paceMult;
-    let maxSpeed = player.hasBall
-      ? baseMax * PLAYER_CONSTANTS.DRIBBLE_SPEED_FACTOR
-      : baseMax;
+    let maxSpeed = player.hasBall ? baseMax * dribbleFactor : baseMax;
 
     // Leve desaceleração natural ao cortar bruscamente de direção enquanto corre
     if (isMoving && prevSpeed > 2.2 && player.feintTimer <= 0) {
@@ -760,17 +769,20 @@ export function stepPlayer(
         turnRate = PLAYER_CONSTANTS.TURN_RATE_AIM;
       }
     } else if (player.hasBall) {
+      const dribbleNorm = Math.max(0, Math.min(1, (player.skills?.dribbling ?? 65) / 99));
+      const dribbleTurnMult = 0.88 + dribbleNorm * 0.24;
       if (isMoving) {
         targetFacing = Math.atan2(moveDir.y, moveDir.x);
-        turnRate = canSprint
-          ? PLAYER_CONSTANTS.TURN_RATE_SPRINT_DRIBBLE
-          : PLAYER_CONSTANTS.TURN_RATE_DRIBBLE;
+        turnRate =
+          (canSprint
+            ? PLAYER_CONSTANTS.TURN_RATE_SPRINT_DRIBBLE
+            : PLAYER_CONSTANTS.TURN_RATE_DRIBBLE) * dribbleTurnMult;
       } else {
         const aimDx = input.aimWorld.x - player.x;
         const aimDy = input.aimWorld.y - player.y;
         if (Math.hypot(aimDx, aimDy) > 0.2) {
           targetFacing = Math.atan2(aimDy, aimDx);
-          turnRate = PLAYER_CONSTANTS.TURN_RATE_DRIBBLE;
+          turnRate = PLAYER_CONSTANTS.TURN_RATE_DRIBBLE * dribbleTurnMult;
         }
       }
     } else if (currentSpeed > 0.4) {

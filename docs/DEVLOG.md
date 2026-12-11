@@ -4,6 +4,15 @@ Registro cronológico das decisões, entregas e aprendizados da nossa dupla indi
 
 ---
 
+## [2026-12-11] — Arena de Treino: Atleta de Teste OVR 99 (Exclusivo para Testes)
+### Entregas Realizadas
+- **Atleta Maximizado na Arena (`src/engine/match/player.ts`, `src/engine/renderer/characterSprites.ts`, `src/engine/match/trainingArenaEngine.ts`, `src/ui/screens/TrainingArenaScreen.tsx`):**
+  - Exportado `MAXED_TEST_PLAYER_SKILLS` (`99` em `pace`, `curve`, `passing`, `shooting`, `dribbling`) e conectada também a escala de `dribbling` na velocidade de condução e giro.
+  - Adicionado botão **`Teste OVR 99 (T)`** e atalho **`T`** exclusivos da Arena de Treino: equipa o uniforme especial preto/dourado `#99` (`KIT_TEST_PLAYER_99`), aplica atributos em `99` com fôlego infinito e exibe os atributos ativos ao vivo sob o placar (sem afetar a Carreira nem a Partida Rápida).
+- **Validação (`tests/match/gameplayPolish.test.ts`):** **25/25 suítes, 139/139 testes passando** e `tsc -b && vite build` limpo.
+
+---
+
 ## [2026-12-11] — Refinamento de Gameplay: Física Orgânica da Bola, Bola 2.5D Personalizável, Chute Colocado FIFA/PES & Barra Ágil
 ### Entregas Realizadas
 - **Física Orgânica de Rolamento & Passes Naturais (`src/engine/physics/ball.ts`, `src/engine/match/player.ts`, `src/engine/ai/spatialAnalysis.ts`):**

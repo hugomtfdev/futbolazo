@@ -10,6 +10,8 @@ import {
 } from '@/engine/physics/collisions';
 import {
   createPlayer,
+  DEFAULT_PLAYER_SKILLS,
+  MAXED_TEST_PLAYER_SKILLS,
   PLAYER_CONSTANTS,
   stepPlayer,
   type BallImpactPoint,
@@ -32,7 +34,10 @@ import {
   type FloatingCallout,
   type Particle,
 } from '@/engine/renderer/arenaRenderer';
-import { type KitPalette } from '@/engine/renderer/characterSprites';
+import {
+  KIT_TEST_PLAYER_99,
+  type KitPalette,
+} from '@/engine/renderer/characterSprites';
 import { SoundEngine } from '@/audio/soundEngine';
 import { type Vec2 } from '@/engine/physics/vector2';
 
@@ -52,6 +57,8 @@ export interface ArenaHudSnapshot {
   ballSpeedKmh: number;
   drill: TrainingDrill;
   muted: boolean;
+  maxedTestPlayer: boolean;
+  activeSkills: PlayerSkillAttributes;
 }
 
 export interface TrainingArenaConfig {
@@ -124,6 +131,7 @@ export class TrainingArenaEngine {
   private playerSkills?: PlayerSkillAttributes;
   private homeKit?: KitPalette;
   private playerJerseyNumber?: number;
+  private useMaxedTestPlayer = false;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -189,6 +197,33 @@ export class TrainingArenaEngine {
   public toggleMute(): void {
     this.sound.setMuted(!this.sound.isMuted());
     this.emitHud();
+  }
+
+  public toggleTestPlayer(): void {
+    this.useMaxedTestPlayer = !this.useMaxedTestPlayer;
+    this.applyActivePlayerProfile();
+    this.showCallout(
+      this.useMaxedTestPlayer ? 'ATLETA TESTE 99!' : 'ATLETA PADRÃO',
+      this.useMaxedTestPlayer
+        ? 'Todos os atributos em 99 + fôlego infinito (só na Arena)'
+        : 'Atributos da carreira/treino restaurados',
+      this.useMaxedTestPlayer ? '#facc15' : '#4ade80',
+      1.6,
+    );
+    this.emitHud();
+  }
+
+  private applyActivePlayerProfile(): void {
+    if (this.useMaxedTestPlayer) {
+      this.player.skills = { ...MAXED_TEST_PLAYER_SKILLS };
+      this.player.jerseyNumber = 99;
+      this.player.stamina = 100;
+    } else {
+      this.player.skills = this.playerSkills
+        ? { ...this.playerSkills }
+        : { ...DEFAULT_PLAYER_SKILLS };
+      this.player.jerseyNumber = this.playerJerseyNumber ?? 10;
+    }
   }
 
   public adjustCurve(delta: number): void {
@@ -285,12 +320,7 @@ export class TrainingArenaEngine {
       this.camera.y = 10;
     }
 
-    if (this.playerSkills) {
-      this.player.skills = { ...this.playerSkills };
-    }
-    if (this.playerJerseyNumber !== undefined) {
-      this.player.jerseyNumber = this.playerJerseyNumber;
-    }
+    this.applyActivePlayerProfile();
   }
 
   private loop = (timestamp: number): void => {
@@ -345,6 +375,10 @@ export class TrainingArenaEngine {
       dt,
       gkHasBall,
     );
+
+    if (this.useMaxedTestPlayer) {
+      this.player.stamina = 100;
+    }
 
     this.pendingReleaseShot = false;
     this.pendingReleasePass = false;
@@ -593,7 +627,7 @@ export class TrainingArenaEngine {
     renderArena(this.ctx, viewW, viewH, {
       ball: this.ball,
       ballStyle: this.ballStyle,
-      homeKit: this.homeKit,
+      homeKit: this.useMaxedTestPlayer ? KIT_TEST_PLAYER_99 : this.homeKit,
       player: this.player,
       goalkeeper: this.goalkeeper,
       wall: this.wall,
@@ -633,6 +667,8 @@ export class TrainingArenaEngine {
       ballSpeedKmh: Math.round(speedMs * 3.6),
       drill: this.drill,
       muted: this.sound.isMuted(),
+      maxedTestPlayer: this.useMaxedTestPlayer,
+      activeSkills: { ...this.player.skills },
     });
   }
 
@@ -750,6 +786,8 @@ export class TrainingArenaEngine {
       this.resetCurve();
     } else if (e.code === 'KeyV' && !e.repeat && this.player.hasBall) {
       this.pendingSkillCut = true;
+    } else if (e.code === 'KeyT' && !e.repeat) {
+      this.toggleTestPlayer();
     } else if (e.code === 'KeyF' && !e.repeat) {
       this.cycleShotStyle();
     } else if (e.code === 'KeyX' && !e.repeat) {
